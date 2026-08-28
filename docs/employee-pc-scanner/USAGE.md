@@ -1,0 +1,142 @@
+# 직원 PC 점검 — 사용 안내
+
+계획서는 [`PLAN.md`](PLAN.md). 이 문서는 **구현된 것을 실제로 돌리는 방법**이다.
+
+## 1. 에이전트 (`ko-pii-scan`)
+
+```bash
+pip install -e ".[file]"        # HWP·PDF 파서 포함
+```
+
+### 자가점검 — 서버 없이, 본인 PC 에서만
+
+```bash
+ko-pii-scan --self-check
+```
+
+- 검사 결과가 `report.html` 로 저장되고 **아무것도 전송하지 않는다.**
+- 본 점검 2주 전 자가점검 기간에 이 모드를 쓴다. 직원이 스스로 정리할 기회를
+  먼저 주면 저항이 줄고 실행률이 올라간다.
+
+### 소요시간 가늠
+
+```bash
+ko-pii-scan --dry-run
+```
+
+대상 파일 수와 용량만 세고 끝난다. 전사 공지 전에 실제 소요시간을 재기 위한 것.
+
+### 본 점검 (결과 전송)
+
+```bash
+export KPII_SERVER_URL=https://scan.example.internal
+export KPII_BOOTSTRAP_KEY=<배포 시 주입>
+ko-pii-scan
+```
+
+### 그 밖에
+
+| 명령 | 하는 일 |
+|---|---|
+| `ko-pii-scan --resume` | 중단된 지점부터 이어서 |
+| `ko-pii-scan --flush-spool` | 전송 못 한 결과만 재전송 |
+| `ko-pii-scan --register` | 반기 점검 스케줄 등록 (관리자 권한) |
+| `ko-pii-scan --root PATH` | 특정 경로만 검사 |
+
+### 종료 코드
+
+자산관리 에이전트가 무인 실행 결과를 수집할 때 이 값으로 성패를 판단한다.
+
+| 코드 | 의미 |
+|---|---|
+| 0 | 정상 완료 |
+| 2 | 스캔 성공, 전송 실패 (결과는 로컬 보관, 다음 실행 때 재전송) |
+| 3 | **권한 부족** — macOS 전체 디스크 접근 미승인 등 |
+| 4 | 설정 오류 |
+| 5 | 사용자 중단 |
+
+> **코드 3 을 성공으로 처리하면 안 된다.** macOS 에서 권한이 없으면 문서 폴더가
+> 통째로 비어 보이는데, 이를 0 으로 보고하면 "검사했더니 깨끗함"이 되어 버린다.
+
+## 2. 수집 서버
+
+```bash
+pip install -e ".[scan-server]"
+
+export KPII_BOOTSTRAP_KEY=<자산 등록용 공유 비밀>
+export KPII_MASTER_KEY=<등록키 봉인용 마스터 키>
+export KPII_DB_URL=sqlite:///./ko-pii-scan.sqlite   # 규모가 커지면 postgresql://
+
+uvicorn --app-dir server --factory app.main:create_app --host 0.0.0.0 --port 8000
+```
+
+두 환경변수가 없으면 **서버가 기동을 거부한다.** 마스터 키 없이 뜨면 등록키를
+안전하게 보관할 수 없는데, 그 상태로 조용히 도는 것이 가장 나쁜 실패다.
+
+### 주요 엔드포인트
+
+| 메서드 | 경로 | 인증 |
+|---|---|---|
+| POST | `/api/v1/assets/enroll` | `X-KPII-Bootstrap` |
+| POST | `/api/v1/scans` | 등록키 HMAC 서명 |
+| GET | `/api/v1/assets/pending` | 역할 토큰 |
+| GET | `/api/v1/findings` | 역할 토큰 |
+| GET | `/api/v1/stats/summary` | 역할 토큰 |
+
+### 역할별 열람 범위
+
+| 역할 | 자산 범위 | 경로 노출 |
+|---|---|---|
+| `owner` | 본인 자산 | 전체 경로 |
+| `manager` | 소속 부서 | 파일명 + 정규화 경로 |
+| `privacy_officer` | 전사 | 전체 경로 (조회가 감사로그에 남음) |
+| `auditor` | 전사 | 경로·샘플 비노출 |
+
+> 파일럿 토큰(`X-KPII-Token: role:account`)은 `app.rbac._parse_token` 한 곳에만
+> 있다. 운영 전환 시 이 함수를 사내 SSO 검증으로 교체한다.
+
+## 3. 원문이 전송되지 않는다는 보증
+
+세 겹으로 막는다.
+
+1. **타입** — `Sample.from_detection()` 이 `mask_value()` 를 강제로 통과시킨다.
+2. **테스트** — `tests/unit/scanner/test_payload_no_leak.py` 가 페이로드 전체를
+   원본 문자열과 그 변형(하이픈 제거·공백 삽입)으로 전수 검색해 0건을 보증한다.
+   마스킹을 무력화하면 이 테스트가 실패하는 것도 확인했다.
+3. **서버** — 모든 수집 스키마가 `extra="forbid"` 라서 스키마에 없는 필드가
+   하나라도 오면 요청 전체를 거절한다. 마스킹 흔적이 없는 샘플도 거절한다.
+
+## 4. 라이브러리로 쓰기
+
+```python
+from ko_pii.scanner import ScanConfig, scan, build_payload
+
+config = ScanConfig(policy_version="2026H2", roots=("/home/user/docs",))
+report = scan(config, state_path="state.sqlite", lower_priority=False)
+
+for finding in report.findings:
+    print(finding.verdict.value, finding.path, finding.label_counts)
+
+payload = build_payload(report, asset={"hostname": "PC-01"})   # 마스킹된 것만
+```
+
+## 5. 임계값 조정 (Phase 0)
+
+기본 임계값은 **확정치가 아니다.** 실제 업무문서로 재고 나서 정한다.
+
+```python
+from ko_pii.scanner import ScanConfig, VerdictThresholds
+
+config = ScanConfig(
+    policy_version="2026H2-tuned",
+    thresholds=VerdictThresholds(
+        critical_identifier_count=5,   # 고유식별정보 몇 건부터 CRITICAL
+        critical_rows=50,              # 결합 행 몇 줄부터 CRITICAL
+        high_rows=10,
+        medium_contact_count=20,
+    ),
+)
+```
+
+임계값을 바꾸면 정책 지문이 달라져 **증분 캐시가 자동으로 무효화**된다.
+정책만 고치고 옛 등급이 남아 있는 사고를 막기 위한 것이다.

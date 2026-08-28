@@ -20,9 +20,21 @@ DEFAULT_BOUNDED_EXTENSIONS: tuple[str, ...] = (
     ".tsv",
     ".hwpx",
     ".docx",
+    ".docm",
+    ".dotx",
     ".xlsx",
+    ".xlsm",
+    ".xltx",
+    ".pptx",
+    ".pptm",
+    ".potx",
 )
-_ZIP_EXTENSIONS = frozenset({".hwpx", ".docx", ".xlsx"})
+_ZIP_EXTENSIONS = frozenset({
+    ".hwpx",
+    ".docx", ".docm", ".dotx",
+    ".xlsx", ".xlsm", ".xltx",
+    ".pptx", ".pptm", ".potx",
+})
 _BINARY_EXTENSIONS = _ZIP_EXTENSIONS | {".pdf", ".hwp"}
 _OLE_SIGNATURE = bytes.fromhex("d0cf11e0a1b11ae1")
 

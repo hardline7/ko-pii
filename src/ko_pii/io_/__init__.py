@@ -3,8 +3,10 @@
 지원 포맷 (모두 표준 라이브러리만 사용):
 - ``.txt``, ``.md`` — plain text (UTF-8 / cp949 자동 감지)
 - ``.hwpx``        — HWPX (한컴 OWPML, KS X 6101)
-- ``.docx``        — Microsoft Word OOXML
-- ``.xlsx``        — Microsoft Excel OOXML (텍스트 셀)
+- ``.docx``        — Microsoft Word OOXML (``.docm``/``.dotx`` 포함)
+- ``.xlsx``        — Microsoft Excel OOXML (``.xlsm``/``.xltx`` 포함, 텍스트 셀)
+- ``.pptx``        — Microsoft PowerPoint OOXML (``.pptm``/``.potx`` 포함,
+                     슬라이드 본문 + 발표자 노트)
 - ``.csv``, ``.tsv`` — 표 형식 (헤더 + 행 단위)
 
 PDF (pdfplumber/pypdf) 와 HWP 5.x (olefile) 도 ``pip install ko-pii[file]`` 설치 시

@@ -18,6 +18,7 @@ maintainers = [
 ]
 keywords = [
     "pii", "privacy", "korean", "anonymization", "pseudonymization",
+    "dlp", "data-discovery", "endpoint-scan", "isms-p",
     "government", "pipa", "kpipa", "hwp", "hwpx", "public-sector",
     "비식별", "가명화", "개인정보", "공공", "한국어",
 ]
@@ -55,6 +56,8 @@ ml = ["transformers>=4.40", "torch>=2.0"]
 presidio = ["presidio-analyzer>=2.2", "presidio-anonymizer>=2.2"]
 # MCP (Model Context Protocol) 서버
 mcp = ["mcp>=1.0"]
+# 직원 PC 점검 결과 수집 서버 (server/ 하위, 코어와 분리)
+scan-server = ["fastapi>=0.110", "pydantic>=2.6", "sqlalchemy>=2.0", "uvicorn>=0.27", "cryptography>=41.0"]
 # RAG 연동 — 검색 노드/문서 PII 마스킹 (core 패키지만, 경량)
 llamaindex = ["llama-index-core>=0.10"]
 langchain = ["langchain-core>=0.1"]
@@ -85,6 +88,7 @@ ko-pii-benchmark = "ko_pii.eval.benchmark:main"
 ko-pii-klue-bench = "ko_pii.eval.klue_benchmark:main"
 ko-pii-mcp-server = "ko_pii.integrations.mcp_server:main"
 ko-pii-classify = "ko_pii.classifier.cli:main"
+ko-pii-scan = "ko_pii.agent.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ko_pii"]

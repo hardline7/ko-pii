@@ -127,8 +127,8 @@ ko_pii/scanner/
 ├── walker.py           트리 순회 + 제외정책 + 확장자·크기 필터
 ├── extract.py          dispatcher 래퍼 — 성공/실패를 ExtractResult 로 통일
 ├── verdict.py          FileVerdict 판정 (2축 매트릭스)
-├── incremental.py      지문 캐시 (SQLite) — 이전 회차 결과 재사용
-├── checkpoint.py       진행 상태 저장/재개
+├── state.py            지문 캐시 + 체크포인트 (SQLite 한 파일)
+├── priority.py         프로세스·I/O 우선순위 강등
 ├── engine.py           파이프라인 오케스트레이션 + 워커 풀
 ├── payload.py          업로드 페이로드 빌드 (마스킹 · 샘플 상한)
 └── local_report.py     PC 로컬 HTML 리포트 (원문 스니펫 포함)
@@ -497,6 +497,8 @@ def decide(detections, rows, th) -> tuple[Verdict, dict[str, int], int]:
 한두 건 섞인 문서"를 가르는 가장 강한 신호다.
 
 - `.csv .tsv .xlsx` — `read_records()` 로 행을 얻고, **식별자 또는 성명이 들어간 행 수**를 센다.
+- 샘플의 위치 표기(`loc`)는 현재 **추출 텍스트 기준 줄 번호**(`line 7`)다. 셀 참조
+  (`Sheet1!C7`)까지 내리려면 파서가 셀 좌표를 span 에 실어 올려야 해서 후속 과제로 둔다.
 - 그 외 포맷 — 추출 텍스트를 개행으로 나눠 같은 방식으로 센다. 검출 span 의 `start` 를
   줄 오프셋에 대응시켜 판정한다.
 
@@ -543,7 +545,7 @@ def decide(detections, rows, th) -> tuple[Verdict, dict[str, int], int]:
     "verdict": "CRITICAL", "combined_risk": "CRITICAL", "identifier_rows": 42,
     "labels": { "RRN": 42, "PERSON": 44, "ACCOUNT": 41, "PHONE": 39 },
     "samples": [                  // ← partial.mask_value() 통과분만
-      { "label": "RRN",     "masked": "900101-1******", "loc": "Sheet1!C7" },
+      { "label": "RRN",     "masked": "900101-1******", "loc": "line 7" },
       { "label": "ACCOUNT", "masked": "110-***-******" }
     ]
   }],
@@ -581,6 +583,10 @@ Content-Type:     application/json
 
 - 등록키는 자산 최초 등록 시 서버가 발급, PC 에서는 **OS 자격증명 저장소**에 보관
   (Windows DPAPI / macOS Keychain). 평문 파일 저장 금지.
+- **서버는 해시만으로 검증할 수 없다.** HMAC 검증에는 원본 키가 필요하므로,
+  서버도 등록키를 마스터 키(AES-GCM)로 봉인해 보관한다. 마스터 키는 환경변수
+  /시크릿 저장소에 두며, 없으면 **서버가 기동을 거부**한다 — 조용히 평문으로
+  떨어지는 것이 가장 나쁜 실패이기 때문. (`server/app/keystore.py`)
 - 서버는 timestamp 허용 오차(예: ±10분) 밖 요청과 nonce 재사용을 거부한다.
 - TLS 는 사내 CA. **인증서 검증 비활성화 옵션은 제공하지 않는다.**
 
@@ -599,7 +605,7 @@ Content-Type:     application/json
 | 테이블 | 주요 컬럼 |
 |---|---|
 | `department` | `id`, `name`, `manager_account` |
-| `asset` | `id`, `hostname`, `os`, `mac`, `department_id`, `owner_account`, `enroll_key_hash`, `first_seen`, `last_seen`, `status`(active/retired) |
+| `asset` | `id`, `hostname`, `os`, `mac`, `department_id`, `owner_account`, `enroll_key_hash`, **`enroll_key_sealed`**, `first_seen`, `last_seen`, `active` |
 | `scan` | `id`(uuid), `asset_id`, `policy_version`, `config_fingerprint`, `agent_version`, `started_at`, `finished_at`, `files_seen`, `files_scanned`, `files_skipped`, `files_unreadable`, `source_ip`, `received_at`, `half`(예: `2026H2`) |
 | `finding` | `id`, `scan_id`, `path`, `path_norm`, `filename`, `size`, `mtime`, `verdict`, `combined_risk`, `identifier_rows` |
 | `finding_label` | `finding_id`, `label`, `count` |
@@ -834,7 +840,7 @@ CI 는 기존 `ci.yml`(pytest · ruff · mypy · 빌드 · 합성 회귀)에 스
 - [ ] `config.py` `roots.py` `walker.py` — 제외정책·확장자·크기 필터
 - [ ] `extract.py` — 타임아웃·상한·unreadable 매핑
 - [ ] `verdict.py` — 2축 판정 + 행 수 산정
-- [ ] `incremental.py` `checkpoint.py` — SQLite 상태
+- [x] `state.py` — SQLite 증분 지문 + 체크포인트 (한 파일에 통합: 별도 파일로 두면 재개 시점에 지문과 커서가 엇갈릴 수 있어 한 트랜잭션으로 묶음)
 - [ ] `engine.py` — 워커 풀 + 진행률
 - [ ] `payload.py` — 마스킹·샘플 상한·findings 절단
 - [ ] `local_report.py` — 본인용 HTML
@@ -905,12 +911,25 @@ CI 는 기존 `ci.yml`(pytest · ruff · mypy · 빌드 · 합성 회귀)에 스
 
 ---
 
-## 17. 다음 작업
+## 17. 구현 현황과 다음 작업
 
-1. `ko_pii/scanner/` 프로토타입 — `config` `walker` `extract` `verdict` `payload` 최소 구현.
+### 구현 완료 (이 저장소에 포함)
+
+| 범위 | 위치 | 상태 |
+|---|---|---|
+| pptx 파서 + OOXML 확장자 라우팅 | `src/ko_pii/io_/pptx.py`, `dispatcher.py` | 완료 |
+| 스캐너 코어 | `src/ko_pii/scanner/` (10개 모듈) | 완료 |
+| 단말 에이전트 | `src/ko_pii/agent/` (9개 모듈), `ko-pii-scan` | 완료 |
+| 수집 서버 | `server/app/` (FastAPI + SQLAlchemy) | 완료 |
+| 테스트 | 스캐너·에이전트 99건, 서버 22건 | 완료 |
+
+### 남은 작업
+
+1. 레거시 OLE 파서(`.doc .xls .ppt`), 압축·메일·덤프 파서 (Phase 1 잔여)
+2. 대시보드 화면과 증적 Export (Phase 4~5)
+3. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
+4. `ko_pii/scanner/` 프로토타입 — `config` `walker` `extract` `verdict` `payload` 최소 구현.
    로컬 디렉토리 스캔 → 등급 판정 → 페이로드 JSON 출력. **Phase 0 측정에 바로 투입 가능한 형태.**
-2. `io_/pptx.py` + 확장자 라우팅 확장(`.xlsm .docm .pptx .pptm`) — 작업량 대비 커버리지 이득 최대.
-3. `server/` 수집 API 스켈레톤 + Pydantic 스키마(`extra="forbid"`) + 누출 회귀 테스트.
 
 ### 추가 확인 필요 사항
 
