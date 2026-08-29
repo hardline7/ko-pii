@@ -101,6 +101,18 @@ class TestDoc:
 
 
 class TestXls:
+    def test_sheet_name_uses_short_string_format(self, tmp_path):
+        """BOUNDSHEET 의 cch 는 1바이트다. 2바이트로 읽으면 시트명이 깨진다.
+
+        실제 파일을 넣어 보고서야 드러난 버그 — 픽스처가 파서와 같은 실수를
+        공유하면 테스트는 통과하면서 실물에서만 실패한다.
+        """
+        p = build_xls(str(tmp_path / "sn.xls"), sheets=["Sheet1", "명부"],
+                      shared=["x"], label_indexes=[0])
+        text = xls.read_text(p)
+        assert "Sheet1" in text and "명부" in text
+        assert "敨瑥" not in text   # 2바이트 오독 시 나오던 깨진 글자
+
     def test_shared_strings_and_sheet_names(self, tmp_path):
         p = build_xls(str(tmp_path / "a.xls"), sheets=["급여대장", "비고"],
                       shared=["성명", "홍길동", "951230-1850431"],
@@ -119,6 +131,34 @@ class TestXls:
                       label_indexes=list(range(len(shared))), split_sst_at=split)
         text = xls.read_text(p)
         assert "김철수" in text and "900202-2234567" in text
+
+    def test_row_structure_is_preserved(self, tmp_path):
+        """같은 행의 셀은 한 줄에 모여야 한다.
+
+        셀을 한 줄에 하나씩 뱉으면 5명짜리 명부가 10~20행으로 세어져
+        ``identifier_rows`` 가 부풀고, 이름과 주민번호가 다른 줄로 갈려
+        문맥 기반 검출도 나빠진다. 기존 ``.xlsx`` 리더와도 형태가 어긋난다.
+        """
+        shared = ["이름", "주민번호", "홍길동", "951230-1850431",
+                  "김철수", "900202-2234567"]
+        p = build_xls(str(tmp_path / "grid.xls"), sheets=["명부"], shared=shared,
+                      label_indexes=[0, 1, 2, 3, 4, 5],
+                      grid=[(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)])
+        lines = [ln for ln in xls.read_text(p).split("\n") if ln.strip()]
+        assert "이름\t주민번호" in lines
+        assert "홍길동\t951230-1850431" in lines
+        assert "김철수\t900202-2234567" in lines
+
+    def test_row_count_matches_people_not_cells(self, tmp_path):
+        from ko_pii.scanner.verdict import count_identifier_rows
+
+        shared = ["홍길동", "951230-1850431", "김철수", "900202-2234567"]
+        p = build_xls(str(tmp_path / "rows.xls"), sheets=["명부"], shared=shared,
+                      label_indexes=[0, 1, 2, 3],
+                      grid=[(0, 0), (1, 0), (0, 1), (1, 1)])
+        text = read_text(p)
+        rows = count_identifier_rows(detect_all(text, exclude=["URL", "IP"]), text)
+        assert rows == 2   # 사람 2명 — 셀 4개가 아니다
 
     def test_inline_label_record(self, tmp_path):
         p = build_xls(str(tmp_path / "l.xls"), sheets=["S"], shared=["x"],
@@ -152,9 +192,9 @@ class TestXls:
 
     def test_truncated_record_stops_cleanly(self, tmp_path):
         from _cfb import write_cfb
-        from _xlsfix import BOUNDSHEET, rec, unicode_string
+        from _xlsfix import BOUNDSHEET, rec, short_unicode_string
 
-        body = rec(BOUNDSHEET, b"\x00" * 6 + unicode_string("시트"))
+        body = rec(BOUNDSHEET, b"\x00" * 6 + short_unicode_string("시트"))
         # 헤더만 있고 본문이 잘린 레코드를 덧붙인다
         p = write_cfb(str(tmp_path / "tr.xls"),
                       {"Workbook": body + b"\xfd\x00\x40\x00\x01"})

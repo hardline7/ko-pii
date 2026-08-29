@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import re
 import struct
 from typing import Iterator
 
@@ -35,6 +36,10 @@ _CRYPT_SESSION_10 = 0x2F14
 
 #: 중첩 폭 상한 — 손상된 파일이 무한 재귀로 끌고 가지 않도록.
 _MAX_DEPTH = 32
+
+#: PowerPoint 가 내부적으로 심는 버전 마커(``___PPT9`` 등). 본문이 아니다.
+#: 실제 파일을 넣어 보고서야 드러난 잡음이라 여기서 걸러낸다.
+_INTERNAL_MARKER = re.compile(r"^_{2,}PPT\d+$")
 
 #: PowerPoint 본문 제어문자.
 #: 0x0D 문단 끝, 0x0B 세로탭(줄바꿈), 0x00 은 자리표시자.
@@ -100,7 +105,8 @@ def read_text(path: str) -> str:
             raise ValueError("presentation is encrypted or password protected")
         if rec_type in (_TEXT_CHARS_ATOM, _TEXT_BYTES_ATOM, _CSTRING):
             text = _clean(_decode(rec_type, body))
-            if text.strip():
+            stripped = text.strip()
+            if stripped and not _INTERNAL_MARKER.match(stripped):
                 parts.append(text)
         elif rec_type == _TEXT_HEADER_ATOM:
             continue

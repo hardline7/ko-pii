@@ -148,13 +148,22 @@ def _read_sst(chunks: list[bytes]) -> list[str]:
     return out
 
 
-def _short_string(data: bytes, offset: int) -> str:
-    """레코드 안에 직접 박힌 XLUnicodeString (CONTINUE 없음)."""
-    if offset + 3 > len(data):
+def _short_string(data: bytes, offset: int, cch_width: int = 2) -> str:
+    """레코드 안에 직접 박힌 문자열 (CONTINUE 없음).
+
+    ``cch_width`` 가 문자 수 필드의 바이트 폭이다. 대부분의 셀 레코드는
+    ``XLUnicodeString`` 이라 2바이트지만, ``BOUNDSHEET`` 의 시트명만
+    ``ShortXLUnicodeString`` 이라 **1바이트**다. 이걸 2바이트로 읽으면 grbit
+    자리에 이름의 첫 글자가 들어와 UTF-16 으로 오해되고 시트명이 깨진다.
+    """
+    if offset + cch_width + 1 > len(data):
         return ""
-    cch = struct.unpack_from("<H", data, offset)[0]
-    grbit = data[offset + 2]
-    body = data[offset + 3:]
+    if cch_width == 1:
+        cch = data[offset]
+    else:
+        cch = struct.unpack_from("<H", data, offset)[0]
+    grbit = data[offset + cch_width]
+    body = data[offset + cch_width + 1:]
     if grbit & _GRBIT_HIGH_BYTE:
         return body[:cch * 2].decode("utf-16-le", errors="replace")
     return body[:cch].decode("latin-1", errors="replace")
@@ -192,7 +201,13 @@ def read_text(path: str) -> str:
 
     sheet_names: list[str] = []
     sst: list[str] = []
-    cells: list[str] = []
+    #: (시트 순번, 행, 열) → 값. 행 구조를 살려야 하는 이유는 두 가지다.
+    #: 하나는 ``identifier_rows`` 산정 — 셀을 한 줄에 하나씩 뱉으면 5명짜리
+    #: 명부가 20행으로 세어진다. 다른 하나는 검출 정확도 — 이름과 주소가
+    #: 같은 줄에 있어야 문맥 점수기가 제대로 동작한다.
+    cells: dict[tuple[int, int, int], str] = {}
+    sheet_index = 0
+    seen_bof = 0
 
     sst_chunks: list[bytes] | None = None
     for rec_type, body in _records(data):
@@ -207,40 +222,89 @@ def read_text(path: str) -> str:
             sst = _read_sst(sst_chunks)
             sst_chunks = None
 
-        if rec_type == _SST:
+        if rec_type == _BOF:
+            seen_bof += 1
+            # 첫 BOF 는 워크북 전역 substream, 이후가 시트다.
+            sheet_index = max(0, seen_bof - 2)
+        elif rec_type == _SST:
             sst_chunks = [body]
         elif rec_type == _BOUNDSHEET:
-            sheet_names.append(_short_string(body, 6))
+            # lbPlyPos(4) + hsState(1) + dt(1) 뒤에 ShortXLUnicodeString
+            sheet_names.append(_short_string(body, 6, cch_width=1))
         elif rec_type == _LABELSST and len(body) >= 10:
             index = struct.unpack_from("<I", body, 6)[0]
             if 0 <= index < len(sst):
-                cells.append(sst[index])
+                _put(cells, sheet_index, body, sst[index])
         elif rec_type in (_LABEL, _RSTRING) and len(body) >= 6:
-            cells.append(_short_string(body, 6))
-        elif rec_type == _STRING and len(body) >= 3:
-            cells.append(_short_string(body, 0))
+            _put(cells, sheet_index, body, _short_string(body, 6))
         elif rec_type == _NUMBER and len(body) >= 14:
-            cells.append(_format_number(struct.unpack_from("<d", body, 6)[0]))
+            _put(cells, sheet_index, body,
+                 _format_number(struct.unpack_from("<d", body, 6)[0]))
         elif rec_type == _RK and len(body) >= 10:
-            cells.append(_format_number(
+            _put(cells, sheet_index, body, _format_number(
                 _rk_to_number(struct.unpack_from("<I", body, 6)[0])
             ))
         elif rec_type == _MULRK and len(body) >= 6:
+            row, first_col = struct.unpack_from("<HH", body, 0)
             count = (len(body) - 6) // 6
             for i in range(count):
                 rk = struct.unpack_from("<I", body, 4 + i * 6 + 2)[0]
-                cells.append(_format_number(_rk_to_number(rk)))
-        elif rec_type == _TXO and len(body) >= 2:
-            # 도형·메모의 본문은 뒤따르는 CONTINUE 에 들어간다.
-            continue
+                cells[(sheet_index, row, first_col + i)] = _format_number(
+                    _rk_to_number(rk)
+                )
+        elif rec_type == _STRING and len(body) >= 3:
+            # 수식 결과 문자열 — 좌표가 없어 직전 FORMULA 셀에 붙는다.
+            # 행 배치를 알 수 없으므로 별도 줄로 남긴다.
+            extra = _short_string(body, 0)
+            if extra:
+                cells[(sheet_index, _ORPHAN_ROW, len(cells))] = extra
 
     if sst_chunks is not None:
         sst = _read_sst(sst_chunks)
         # SST 가 파일 끝에 있으면 LABELSST 를 이미 지나쳤을 수 있다 —
         # 실제 BIFF8 은 SST 가 셀 레코드보다 앞이라 이 경로는 방어용이다.
 
-    parts = []
-    if sheet_names:
-        parts.append("\t".join(n for n in sheet_names if n))
-    parts.extend(cells)
-    return "\n".join(p for p in parts if p)
+    return _render(sheet_names, cells)
+
+
+#: 좌표가 없는 값(수식 결과 문자열 등)을 모아 둘 가상 행.
+_ORPHAN_ROW = 1 << 20
+
+
+def _put(
+    cells: dict[tuple[int, int, int], str],
+    sheet: int,
+    body: bytes,
+    value: str,
+) -> None:
+    """셀 레코드 선두의 row(2)·col(2) 로 값을 배치."""
+    if not value:
+        return
+    row, col = struct.unpack_from("<HH", body, 0)
+    cells[(sheet, row, col)] = value
+
+
+def _render(
+    sheet_names: list[str],
+    cells: dict[tuple[int, int, int], str],
+) -> str:
+    """시트별로 행을 복원해 탭 구분 텍스트로. xlsx 리더와 같은 형태."""
+    parts: list[str] = []
+    sheets = sorted({key[0] for key in cells}) or [0]
+    for sheet in sheets:
+        name = sheet_names[sheet] if sheet < len(sheet_names) else ""
+        if name:
+            parts.append(name)
+        rows: dict[int, dict[int, str]] = {}
+        for (s_index, row, col), value in cells.items():
+            if s_index == sheet:
+                rows.setdefault(row, {})[col] = value
+        for row in sorted(rows):
+            columns = rows[row]
+            width = max(columns) + 1
+            parts.append("\t".join(columns.get(c, "") for c in range(width)))
+    # 값이 없는 시트의 이름도 남긴다 — 시트명 자체가 단서가 된다.
+    for index, name in enumerate(sheet_names):
+        if name and index not in sheets:
+            parts.append(name)
+    return "\n".join(p for p in parts if p.strip())

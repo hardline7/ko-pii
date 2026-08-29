@@ -20,11 +20,22 @@ def rec(rec_type: int, body: bytes) -> bytes:
 
 
 def unicode_string(text: str, *, force_high: bool = False) -> bytes:
-    """XLUnicodeString — ASCII 는 8비트, 그 외는 UTF-16LE."""
+    """XLUnicodeString — cch 2바이트. 셀 문자열 레코드가 쓰는 형식."""
     high = force_high or any(ord(c) > 0xFF for c in text)
     grbit = 0x01 if high else 0x00
     body = text.encode("utf-16-le") if high else text.encode("latin-1")
     return struct.pack("<HB", len(text), grbit) + body
+
+
+def short_unicode_string(text: str) -> bytes:
+    """ShortXLUnicodeString — cch **1바이트**. BOUNDSHEET 시트명이 쓰는 형식.
+
+    실제 Excel 이 쓰는 폭과 다르게 만들면 파서 버그를 픽스처가 덮어버린다.
+    """
+    high = any(ord(c) > 0xFF for c in text)
+    grbit = 0x01 if high else 0x00
+    body = text.encode("utf-16-le") if high else text.encode("latin-1")
+    return struct.pack("<BB", len(text), grbit) + body
 
 
 def sst_records(strings: list[str], *, split_at: int | None = None) -> list[bytes]:
@@ -63,9 +74,11 @@ def build_xls(
     sheets: list[str],
     shared: list[str],
     label_indexes: list[int],
+    # grid[i] = (열, 행) — 셀 좌표를 직접 지정해 실제 표 배치를 재현한다.
     numbers: list[float] | None = None,
     inline_labels: list[str] | None = None,
     split_sst_at: int | None = None,
+    grid: list[tuple[int, int]] | None = None,
     encrypted: bool = False,
     stream_name: str = "Workbook",
 ) -> str:
@@ -74,11 +87,13 @@ def build_xls(
     if encrypted:
         body += rec(FILEPASS, b"\x00" * 6)
     for name in sheets:
-        body += rec(BOUNDSHEET, struct.pack("<IH", 0, 0)[:6] + unicode_string(name))
+        body += rec(BOUNDSHEET,
+                    struct.pack("<IH", 0, 0)[:6] + short_unicode_string(name))
     for chunk in sst_records(shared, split_at=split_sst_at):
         body += chunk
     for row, index in enumerate(label_indexes):
-        body += rec(LABELSST, struct.pack("<HHHI", row, 0, 0, index))
+        col, actual_row = (grid[row] if grid else (0, row))
+        body += rec(LABELSST, struct.pack("<HHHI", actual_row, col, 0, index))
     for row, text in enumerate(inline_labels or []):
         body += rec(LABEL, struct.pack("<HHH", row, 1, 0) + unicode_string(text))
     for row, value in enumerate(numbers or []):
