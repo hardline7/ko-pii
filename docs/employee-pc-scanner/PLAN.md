@@ -325,17 +325,23 @@ PC에는 구버전 오피스 파일과 압축파일이 아직 많고, 개발자 
 | `.hwp` (5.x) | 지원 | OLE 레코드 직접 파싱 (`olefile` 필요) |
 | `.pdf` (텍스트) | 지원 | pdfplumber → pypdf 폴백 |
 | `.xlsm .docm .xltx` | 라우팅만 | 파서 동일. 확장자 매핑만 추가하면 즉시 동작 |
-| `.pptx .pptm` | **신규** | docx와 동형 구조. 슬라이드 + 발표자 노트. 소규모 작업 |
-| `.doc .xls .ppt` | **신규** | 국내 사무 PC에 여전히 다수. OLE 스트림 파싱 — 난이도 최상 |
-| `.zip .alz .egg .7z` | **신규** | 1단계 재귀 해제. 압축폭탄 방어는 `bounded.py` 정책 재사용 |
-| `.eml .msg` | **신규** | 로컬 저장 메일 — 첨부까지 재귀 |
-| `.json .xml .sql .bak .dump` | **신규** | 확장자 라우팅 + 스트리밍. 개발자 PC의 최대 위험원 |
+| `.pptx .pptm` | 지원 | 슬라이드 + 발표자 노트 + 메타 |
+| `.doc` | 지원 | FIB → Table 스트림 CLX → **조각표** 파싱. 압축/UTF-16 조각 혼재, 필드코드 제거 |
+| `.xls` | 지원 | BIFF8 SST + **CONTINUE 경계 grbit 재해석**, LABEL/RK/NUMBER, 시트명 |
+| `.ppt` | 지원 | 컨테이너 재귀 + TextChars/TextBytes/CString 아톰, 발표자 노트 |
+| `.zip .egg .jar .alz` | 지원 | 1단계 재귀. 개수·크기·압축률 상한, 경로탈출 차단 |
+| `.7z .rar .tar .gz` | 열람불가 분류 | 미지원임을 `parser_missing` 으로 명시 집계 |
+| `.eml .msg` | 지원 | 헤더(수신자) + 본문(HTML 태그 제거) + 첨부 재귀 |
+| `.json .xml .sql .bak .dump` | 지원 | 스트리밍 + 바이너리 판별 + 잘림 고지 |
 | `.hwp` (배포용·암호) | 열람불가 분류 | DRM/암호로 못 읽음 — "깨끗함"으로 처리 금지 |
 | `.pdf` (스캔 이미지) | 미확인 분류 | 텍스트 레이어 없음. OCR은 배포 용량 문제로 별도 판단 |
 | `.pst .ost` | 선택 | 수 GB급. 크기 초과로 스킵하되 존재 자체를 보고 |
 | `.jpg .png` | 범위 외 | OCR 없이는 불가. 2단계 과제로 분리 |
 
 ### 4.1 파서 확장 구현 노트
+
+구현 결과는 아래와 같다. 픽스처는 실제 파일을 구할 수 없어 각 명세대로
+조립해 만들었다 (`tests/unit/io_/_cfb.py` 가 OLE 복합문서를 직접 쓴다).
 
 | 대상 | 접근 | 난이도 |
 |---|---|---|
@@ -921,15 +927,17 @@ CI 는 기존 `ci.yml`(pytest · ruff · mypy · 빌드 · 합성 회귀)에 스
 | 스캐너 코어 | `src/ko_pii/scanner/` (10개 모듈) | 완료 |
 | 단말 에이전트 | `src/ko_pii/agent/` (9개 모듈), `ko-pii-scan` | 완료 |
 | 수집 서버 | `server/app/` (FastAPI + SQLAlchemy) | 완료 |
+| 구형 오피스 파서 | `io_/doc.py` `io_/xls.py` `io_/ppt.py` | 완료 |
+| 압축·메일·덤프 파서 | `io_/archive.py` `io_/mail.py` `io_/dump.py` | 완료 |
 | 대시보드 7개 화면 | `server/web/`, `app/api/dashboard.py` | 완료 |
 | 증적 Export | `server/app/exports/` (XLSX 3종 + PDF) | 완료 |
-| 테스트 | 스캐너·에이전트 99건, 서버 64건 | 완료 |
+| 테스트 | 라이브러리 1119건, 서버 64건 | 완료 |
 
 ### 남은 작업
 
-1. 레거시 OLE 파서(`.doc .xls .ppt`), 압축·메일·덤프 파서 (Phase 1 잔여)
-2. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
-3. 파일럿 토큰 → 사내 SSO 교체 (`app/rbac.py`, `app/session.py`)
+1. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
+2. 파일럿 토큰 → 사내 SSO 교체 (`app/rbac.py`, `app/session.py`)
+3. `.7z`/`.rar` 압축 — 현재는 열람불가로 집계만 한다. 건수를 보고 판단
 4. `ko_pii/scanner/` 프로토타입 — `config` `walker` `extract` `verdict` `payload` 최소 구현.
    로컬 디렉토리 스캔 → 등급 판정 → 페이로드 JSON 출력. **Phase 0 측정에 바로 투입 가능한 형태.**
 

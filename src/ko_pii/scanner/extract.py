@@ -21,6 +21,12 @@ from ko_pii.scanner.types import UnreadableReason
 #: "구조는 멀쩡하나 본문을 못 여는" 상태를 나타내는 신호 문자열.
 _ENCRYPTED_HINTS = ("encrypt", "password", "암호", "drm", "배포용")
 _NO_TEXT_HINTS = ("no text", "텍스트 레이어", "text layer")
+_BINARY_HINTS = ("binary content",)
+
+
+#: 대용량이라 스트리밍으로 읽어야 하는 확장자. 통째로 메모리에 올리면
+#: 수 GB 덤프 하나가 스캔을 멈춰 세운다.
+_STREAMING_EXTENSIONS = frozenset({".sql", ".dump", ".bak", ".json", ".xml"})
 
 
 @dataclass(frozen=True)
@@ -59,9 +65,32 @@ def classify_exception(exc: BaseException) -> UnreadableReason:
             else UnreadableReason.ENCRYPTED
     if any(hint in message for hint in _NO_TEXT_HINTS):
         return UnreadableReason.NO_TEXT_LAYER
+    if any(hint in message for hint in _BINARY_HINTS):
+        return UnreadableReason.BINARY_CONTENT
     if isinstance(exc, (ValueError, OSError, RuntimeError)):
         return UnreadableReason.CORRUPT
     return UnreadableReason.UNKNOWN
+
+
+def _read(path: str, config: ScanConfig) -> str:
+    """포맷에 맞는 reader 호출.
+
+    덤프 계열은 정책 상한을 직접 넘겨 *읽는 단계에서* 자른다. dispatcher 를
+    거치면 파일 전체를 먼저 메모리에 올린 뒤 자르게 되어 상한의 의미가 없다.
+    """
+    from ko_pii.io_ import read_text
+
+    ext = os.path.splitext(path)[1].lower()
+    if ext in _STREAMING_EXTENSIONS:
+        from ko_pii.io_ import dump
+        from ko_pii.io_.text_normalizer import normalize_for_detection
+
+        normalized, _ = normalize_for_detection(
+            dump.read_text(path, max_chars=config.max_text_chars),
+            join_korean_wrap=False,   # SQL·JSON 의 줄바꿈은 레코드 구분자다
+        )
+        return normalized
+    return read_text(path)
 
 
 def extract(path: str, config: ScanConfig) -> ExtractResult | ExtractFailure:
@@ -71,10 +100,8 @@ def extract(path: str, config: ScanConfig) -> ExtractResult | ExtractFailure:
     끊을 수 없기 때문에, 프로세스 경계를 가진 :mod:`ko_pii.scanner.engine` 이
     워커 단위로 시간을 잰다.
     """
-    from ko_pii.io_ import read_text
-
     try:
-        raw = read_text(path)
+        raw = _read(path, config)
     except Exception as exc:  # 파서 예외는 종류가 다양해 광범위하게 받는다
         return ExtractFailure(
             reason=classify_exception(exc), detail=type(exc).__name__

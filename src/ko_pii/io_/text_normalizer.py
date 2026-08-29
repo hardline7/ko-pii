@@ -48,6 +48,53 @@ _SPACED_FIELD_WITH_HYPHEN = re.compile(
 )
 
 
+#: 칸별 입력으로 볼 수 있는 그룹의 최대 자릿수.
+#: "49 9 - 8 7- 0 3 8" 처럼 1~2자리씩 끊긴 것이 서식 칸 입력이다.
+#: 3자리 이상 덩어리 사이의 공백은 값과 값을 가르는 구분자로 본다.
+_MAX_FIELD_GROUP_DIGITS = 2
+
+
+def _is_form_field_spacing(fragment: str) -> bool:
+    """공백이 *한 값 안의* 칸 구분인지, *값과 값* 사이 구분인지 판정.
+
+    하이픈 패턴은 ``[\d ]{1,}`` 로 공백을 자유롭게 삼켜서, 이웃한 두 값
+    사이의 공백까지 지워 하나로 붙여 버린다. 예를 들어
+    ``"880101-1234568 010-1111-2222"`` 가 ``"880101-1234568010-1111-2222"``
+    가 되어 **주민번호와 전화번호가 둘 다 미탐** 이 된다. 명부에서 가장 흔한
+    배치라 영향이 크다.
+
+    구분 규칙: 공백이 하이픈에 붙어 있으면(``"010 - 1234"``) 표기 변형이고,
+    양옆이 모두 숫자면서 어느 한쪽이라도 3자리 이상이면 값 경계로 본다.
+    """
+    length = len(fragment)
+    index = 0
+    while index < length:
+        if fragment[index] != " ":
+            index += 1
+            continue
+        start = index
+        while index < length and fragment[index] == " ":
+            index += 1
+        before = fragment[start - 1] if start > 0 else ""
+        after = fragment[index] if index < length else ""
+        if before == "-" or after == "-":
+            continue  # " - " 구분자 표기 — 정상
+
+        left = 0
+        cursor = start - 1
+        while cursor >= 0 and fragment[cursor].isdigit():
+            left += 1
+            cursor -= 1
+        right = 0
+        cursor = index
+        while cursor < length and fragment[cursor].isdigit():
+            right += 1
+            cursor += 1
+        if max(left, right) > _MAX_FIELD_GROUP_DIGITS:
+            return False
+    return True
+
+
 def _collapse_spaced_field(text: str) -> tuple[str, list[int]]:
     """칸별 공백 패턴의 공백을 제거하고 offset 맵 반환."""
     # 두 패턴의 매치를 합쳐서 위치순 정렬
@@ -57,8 +104,12 @@ def _collapse_spaced_field(text: str) -> tuple[str, list[int]]:
     for m in _SPACED_FIELD_WITH_HYPHEN.finditer(text):
         # 기본 패턴과 겹치지 않는 경우만 추가
         s, e = m.start(), m.end()
-        if not any(ms <= s < me or ms < e <= me for ms, me in matches):
-            matches.append((s, e))
+        if any(ms <= s < me or ms < e <= me for ms, me in matches):
+            continue
+        # 값과 값 사이의 공백까지 지워 두 PII 를 하나로 붙이는 것을 막는다.
+        if not _is_form_field_spacing(m.group(1)):
+            continue
+        matches.append((s, e))
     matches.sort()
 
     result: list[str] = []
@@ -85,19 +136,33 @@ def normalize_for_detection(
     text: str,
     *,
     aggressive: bool = False,
+    join_korean_wrap: bool = True,
 ) -> tuple[str, list[int]]:
     """PDF 추출 텍스트를 PII 검출용으로 정규화.
 
     Returns (normalized, offset_map).
     offset_map[i] = normalized[i]에 대응하는 원본 위치.
+
+    Parameters
+    ----------
+    join_korean_wrap:
+        한글-줄바꿈-한글 을 이어 붙일지. PDF 처럼 **줄바꿈이 단순 줄맞춤**인
+        텍스트에서는 ``"서울특별\n시"`` 를 붙여야 주소가 검출된다.
+
+        반대로 표·명부처럼 **줄바꿈이 레코드 구분자**인 텍스트에서는 이어
+        붙이면 안 된다. 한 열짜리 성명 명부가
+        ``"성명\n홍길동\n김철수"`` → ``"성명홍길동김철수"`` 가 되어
+        **모든 이름이 사라진다.** 국내에서 가장 흔한 명부 형태라 영향이 크다.
+        그래서 dispatcher 는 PDF 에만 True 를 준다.
     """
     # Phase 1: 칸별 공백 정규화 (줄바꿈은 유지 — 토큰 경계)
     text_p1, map_p1 = _collapse_spaced_field(text)
 
     # Phase 2: 줄바꿈 정규화
     remove_positions: set[int] = set()
-    for m in _MID_KOREAN_NEWLINE.finditer(text_p1):
-        remove_positions.add(m.start())
+    if join_korean_wrap:
+        for m in _MID_KOREAN_NEWLINE.finditer(text_p1):
+            remove_positions.add(m.start())
 
     replace_positions: set[int] = set()
     for m in _MID_PII_NEWLINE.finditer(text_p1):

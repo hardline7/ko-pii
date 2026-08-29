@@ -66,7 +66,11 @@ DEFAULT_EXTENSIONS: frozenset[str] = frozenset({
     ".docx", ".docm", ".dotx",
     ".xlsx", ".xlsm", ".xltx",
     ".pptx", ".pptm", ".potx",
+    ".doc", ".xls", ".ppt",
     ".pdf",
+    ".zip", ".egg", ".jar", ".alz",
+    ".eml", ".msg",
+    ".json", ".xml", ".sql", ".dump", ".bak",
 })
 
 

@@ -21,6 +21,13 @@ SCAN_EXTENSIONS: frozenset[str] = frozenset({
     ".xls", ".xlsx", ".xlsm", ".xltx",
     ".ppt", ".pptx", ".pptm", ".potx",
     ".pdf",
+    # 압축 — 안의 문서까지 한 단계 검사한다. 정리한다고 묶어둔 명부가
+    # 통째로 빠지는 것을 막는다. 미지원 포맷(.7z/.rar)도 포함하되 파서가
+    # parser_missing 으로 알려 열람불가 집계에 남긴다.
+    ".zip", ".egg", ".jar", ".alz", ".7z", ".rar",
+    # 로컬 저장 메일 — 수신자 목록과 첨부에 명부가 들어 있는 경우가 많다.
+    ".eml", ".msg",
+    # 구조화 텍스트·DB 덤프. 개발자 PC 의 최대 위험원.
     ".json", ".xml", ".sql", ".dump", ".bak",
 })
 

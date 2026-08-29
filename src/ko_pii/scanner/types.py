@@ -58,6 +58,9 @@ class UnreadableReason(str, Enum):
     TIMEOUT = "timeout"
     NO_TEXT_LAYER = "no_text_layer"
     DECODE_ERROR = "decode_error"
+    #: 텍스트가 아닌 바이너리(예: SQL Server .bak). 손상된 것이 아니라
+    #: 애초에 텍스트로 읽을 수 없는 형식이라 구분해 집계한다.
+    BINARY_CONTENT = "binary_content"
     PERMISSION = "permission"
     UNKNOWN = "unknown"
 
