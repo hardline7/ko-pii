@@ -93,6 +93,43 @@ class TestDoc:
         with pytest.raises(ValueError, match="WordDocument"):
             doc.read_text(p)
 
+    @pytest.mark.parametrize("sep", ["\r", "\n", "\x0b"])
+    def test_paragraph_breaks_are_kept(self, tmp_path, sep):
+        """줄바꿈 제어문자를 **지우면** 항목이 융합돼 값이 통째로 사라진다.
+
+        ``"성 명 김진호" + "주민등록번호 ..."`` 가 한 줄로 붙으면
+        ``김진호주민등록번호`` 가 되어 이름이 후보로도 안 잡힌다. 생성기마다
+        문단 끝에 쓰는 코드가 달라 세 가지를 모두 살려야 한다.
+        """
+        from _pptfix import atom, container, TEXT_CHARS_ATOM, SLIDE_CONTAINER, \
+            DOCUMENT_CONTAINER
+        from _cfb import write_cfb
+
+        body = f"성 명 김진호{sep}주민등록번호 880101-1234568"
+        stream = container(DOCUMENT_CONTAINER, [
+            container(SLIDE_CONTAINER,
+                      [atom(TEXT_CHARS_ATOM, body.encode("utf-16-le"))])])
+        path = write_cfb(str(tmp_path / "sep.ppt"),
+                         {"PowerPoint Document": stream})
+        text = ppt.read_text(path)
+        assert "성 명 김진호" in [line.strip() for line in text.split("\n")]
+        assert "PERSON" in {d.label for d in detect_all(text)}
+
+    def test_unknown_control_becomes_a_separator(self, tmp_path):
+        """모르는 제어문자도 지우지 말고 공백으로 — 삭제는 값을 융합시킨다."""
+        from _pptfix import atom, container, TEXT_CHARS_ATOM, SLIDE_CONTAINER, \
+            DOCUMENT_CONTAINER
+        from _cfb import write_cfb
+
+        body = "880101-1234568\x01010-1111-2222"
+        stream = container(DOCUMENT_CONTAINER, [
+            container(SLIDE_CONTAINER,
+                      [atom(TEXT_CHARS_ATOM, body.encode("utf-16-le"))])])
+        path = write_cfb(str(tmp_path / "ctrl.ppt"),
+                         {"PowerPoint Document": stream})
+        labels = {d.label for d in detect_all(ppt.read_text(path))}
+        assert {"RRN", "PHONE"} <= labels
+
     def test_pii_survives_extraction(self, tmp_path):
         p = build_doc(str(tmp_path / "pii.doc"),
                       [("홍길동 951230-1850431 010-1234-5678\r", False)])

@@ -41,9 +41,10 @@ _MAX_DEPTH = 32
 #: 실제 파일을 넣어 보고서야 드러난 잡음이라 여기서 걸러낸다.
 _INTERNAL_MARKER = re.compile(r"^_{2,}PPT\d+$")
 
-#: PowerPoint 본문 제어문자.
-#: 0x0D 문단 끝, 0x0B 세로탭(줄바꿈), 0x00 은 자리표시자.
-_CONTROL_MAP = {0x0B: "\n", 0x0D: "\n", 0x00: ""}
+#: PowerPoint 본문 제어문자. 0x0D 문단 끝, 0x0B 세로탭, 0x0A 일부 생성기의
+#: 줄바꿈, 0x00 자리표시자. 줄바꿈 셋은 **살려야** 한다 — 지우면
+#: "성명 김진호" 와 "주민등록번호 ..." 가 한 줄로 붙어 이름이 사라진다.
+_CONTROL_MAP = {0x0A: "\n", 0x0B: "\n", 0x0D: "\n", 0x00: ""}
 
 
 def _walk(data: bytes, depth: int = 0) -> Iterator[tuple[int, bytes]]:
@@ -82,7 +83,9 @@ def _clean(text: str) -> str:
         if code in _CONTROL_MAP:
             out.append(_CONTROL_MAP[code])
         elif code < 0x20 and code not in (0x09,):
-            continue
+            # 나머지 제어 문자는 *지우지 않고* 공백으로 바꾼다. 삭제하면 양옆
+            # 값이 융합돼 둘 다 미탐이 된다 (예: 이름 + 주민등록번호).
+            out.append(" ")
         else:
             out.append(ch)
     return "".join(out)

@@ -41,6 +41,10 @@ class Score:
     evidence: list[str] = field(default_factory=list)
 
 
+#: 항목 라벨과 값 사이에 올 수 있는 구분자·따옴표·괄호.
+_LABEL_SEPARATORS = " \t\u3000:：,、|;/'\"`’”“‘()[]{}<>·-–—=>"
+
+
 def _has_field_label_before(text: str, start: int, window: int = 6) -> str | None:
     """Look for a name-field label like "성명:" within ``window`` chars before."""
     from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME
@@ -52,8 +56,11 @@ def _has_field_label_before(text: str, start: int, window: int = 6) -> str | Non
         if idx == -1:
             continue
         between = head[idx + len(label):]
-        stripped = between.strip().lstrip(":：").strip()
-        if stripped == "":
+        # 라벨과 값 사이에 낄 수 있는 것: 콜론, 그리고 **표 구분자와 따옴표**.
+        # 명부를 평문으로 뽑으면 ``성명,김진호`` / ``'성명','김진호'`` 처럼
+        # 공백 없이 붙는다. 콜론만 허용하면 CSV·SQL 덤프의 이름이 통째로
+        # 미탐이 된다.
+        if between.strip(_LABEL_SEPARATORS) == "":
             return label
     return None
 

@@ -44,3 +44,46 @@ def test_double_pass_gated_by_alnum_shape() -> None:
     assert _run_shape("900101 1234567") != _run_shape("9001011234567")  # 영숫자 융합 → 더블
     assert _run_shape("가나다 라마바") == _run_shape("가나다라마바")      # 한글 → 단일
     assert _run_shape("안녕 하세요 반갑") == _run_shape("안녕하세요반갑")
+
+
+# ── 준선형 회귀 ────────────────────────────────────────────────────
+# 겹침 판정을 선형 탐색으로 되돌리면 10 배 입력에서 40~70 배가 된다.
+# 준선형이면 10~12 배. 그 사이에 문턱을 둔다.
+_SCALE = 10
+_MAX_RATIO = 25.0
+
+
+def _ratio(measure, small: int) -> float:
+    base = max(measure(small), 0.002)
+    return measure(small * _SCALE) / base
+
+
+def test_form_field_normalization_is_linear() -> None:
+    """칸별 공백 정규화의 겹침 판정이 O(n²) 이면 명부 PDF 한 장에서 터진다.
+
+    실제로 2 만 5 천 칸짜리 입력에 18 초가 걸렸다. 전수 스캔이라 파일 하나의
+    이 비용이 그대로 점검 시간이 된다.
+    """
+    from ko_pii.io_.text_normalizer import normalize_for_detection
+
+    def measure(rows: int) -> float:
+        text = "주민등록번호 8 8 0 1 0 1 - 1 2 3 4 5 6 8\n" * rows
+        start = time.process_time()
+        normalize_for_detection(text)
+        return time.process_time() - start
+
+    assert _ratio(measure, 500) < _MAX_RATIO
+
+
+def test_account_column_scan_is_linear() -> None:
+    """명부의 계좌 열 검출도 행 수에 선형이어야 한다."""
+    from ko_pii.patterns.account import detect
+
+    def measure(rows: int) -> float:
+        text = ("성명,주민등록번호,계좌번호\n"
+                + "김철수,880101-1234568,110-123-456789\n" * rows)
+        start = time.process_time()
+        assert len(list(detect(text))) == rows
+        return time.process_time() - start
+
+    assert _ratio(measure, 500) < _MAX_RATIO

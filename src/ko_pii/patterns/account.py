@@ -15,9 +15,11 @@ Legal basis: 개인정보보호법 제2조; 금융실명거래 및 비밀보장�
 """
 from __future__ import annotations
 
+import bisect
 import re
 from typing import Iterator
 
+from ko_pii.context.table_columns import iter_column_values
 from ko_pii.core.types import DetectionResult, RiskLevel
 
 LABEL = "ACCOUNT"
@@ -52,25 +54,50 @@ _BANK_NAMES = (
     "국민", "신한", "우리", "하나",
 )
 
+# 계좌번호 표기 그 자체. 구분자로 **줄바꿈·탭을 허용하지 않는다** — ``\s`` 를
+# 쓰면 ``"계좌번호\t110-123-456789\t352-0123-4567-89"`` 에서 탭을 넘어 두 사람
+# 계좌를 한 덩어리로 삼켜 자릿수 초과로 **둘 다 미탐** 이 된다.
+# 앞뒤 숫자 경계를 패턴에 박아 둔다. 없으면 17자리 숫자열에서 앞 16자리만
+# 잘라내 자릿수 상한을 우회한다.
+_NUMBER = (
+    r"(?<![0-9])(?:[0-9]+(?:[ \-][0-9]+){1,5}|[0-9]{10,16})(?![0-9])"
+)
+
+# 키워드와 값 사이에 낄 수 있는 것: 공백·콜론·표 구분자·따옴표. 명부를
+# 평문으로 뽑으면 ``계좌번호,110-...`` / ``"계좌번호": "110-..."`` 처럼 나온다.
+# **한 문자 클래스에 한 번의 수량자** 로 쓴다. ``[ \t]*"?[ \t]*:?[ \t]*`` 처럼
+# 겹치는 선택자를 늘어놓으면 공백이 긴 줄에서 백트래킹이 폭발한다 (ReDoS).
+_GAP = r"[ \t\"'’”“‘:：,|;]{0,8}"
+
+# 은행명 앵커는 "계좌" 앵커보다 **좁게** 잡는다. ``하나``·``우리``·``국민``
+# 같은 약칭은 평범한 낱말이자 이름 조각이라("이하나"), 표 구분자·따옴표까지
+# 사이에 허용하면 옆 칸의 주민등록번호를 계좌로 읽는다. 앞 글자가 한글이면
+# 약칭이 아니라 낱말의 일부다.
+_BANK_ALTERNATION = (
+    r"(?<![가-힣])(?:" + "|".join(map(re.escape, _BANK_NAMES)) + r")"
+)
+_BANK_GAP = r"[ \t]*[:：]?[ \t]*"
+
 # anchor 1: "계좌" 키워드가 *직전* 에 (콜론·번호 옵션 허용)
 _KEYWORD_PATTERN = re.compile(
-    r"(?:계좌\s*(?:번호|번)?\s*:?\s*)"
-    r"([0-9][\s\-]*(?:[0-9][\s\-]*){9,19})"
+    r"계좌[ \t]{0,2}(?:번호|번)?" + _GAP + r"\n?" + _GAP + r"(" + _NUMBER + r")"
 )
 
-# anchor 2: 은행명이 *앞* 에 (선택적 콜론·공백)
+# anchor 2: "계좌" 키워드가 *뒤* 에. 문장에서는 값이 먼저 온다 —
+# "환급금은 110-123-456789 계좌로 입금" 이 대표적이다.
+_KEYWORD_AFTER_PATTERN = re.compile(
+    r"(" + _NUMBER + r")" + _GAP + r"(?:으로|로)?[ \t]{0,4}계좌"
+)
+
+# anchor 3: 은행명이 *앞* 에 (선택적 콜론·공백)
 _BANK_BEFORE_PATTERN = re.compile(
-    r"(?:" + "|".join(map(re.escape, _BANK_NAMES)) + r")"
-    r"\s*:?\s*"
-    r"([0-9]+(?:[\s\-][0-9]+){1,4}|[0-9]{10,16})"
+    _BANK_ALTERNATION + _BANK_GAP + r"(" + _NUMBER + r")"
 )
 
-# anchor 3: 은행명이 *뒤* 에 (숫자 + 공백/콤마 옵션 + 은행명)
+# anchor 4: 은행명이 *뒤* 에 (숫자 + 공백/콤마 옵션 + 은행명)
 _BANK_AFTER_PATTERN = re.compile(
     r"(?<![0-9])"
-    r"([0-9]+(?:[\s\-][0-9]+){1,4}|[0-9]{10,16})"
-    r"\s*"
-    r"(?:" + "|".join(map(re.escape, _BANK_NAMES)) + r")"
+    r"(" + _NUMBER + r")" + _BANK_GAP + _BANK_ALTERNATION
 )
 
 
@@ -84,63 +111,75 @@ def _normalize_and_check(raw: str) -> str | None:
     return digits
 
 
+def _result(
+    raw: str,
+    start: int,
+    evidence: list[str],
+    extra: dict[str, object] | None = None,
+) -> DetectionResult:
+    digits = re.sub(r"[\s\-]", "", raw)
+    return DetectionResult(
+        label=LABEL, text=raw, start=start, end=start + len(raw),
+        risk_level=RiskLevel.HIGH, confidence=0.9,
+        evidence=["pattern:account"] + evidence,
+        legal_basis=LEGAL_BASIS,
+        extra={"digits": digits, "length": len(digits),
+               "category": CATEGORY, **(extra or {})},
+    )
+
+
 def detect(text: str) -> Iterator[DetectionResult]:
-    seen: set[tuple[int, int]] = set()
+    # 이미 차지한 구간. 명부 한 장에 계좌가 수만 건일 수 있어 선형 탐색으로
+    # 겹침을 보면 O(n²) 가 된다 — 2 만 행 표에서 30 초가 넘었다. 시작 위치로
+    # 정렬해 두고 이웃 두 개만 본다.
+    starts: list[int] = []
+    ends: list[int] = []
 
-    # 1) "계좌" 키워드 anchor
-    for m in _KEYWORD_PATTERN.finditer(text):
-        raw = m.group(1).rstrip()
-        digits = _normalize_and_check(raw)
-        if digits is None:
-            continue
-        span = (m.start(1), m.start(1) + len(raw))
-        if span in seen:
-            continue
-        seen.add(span)
-        yield DetectionResult(
-            label=LABEL, text=raw, start=span[0], end=span[1],
-            risk_level=RiskLevel.HIGH, confidence=0.9,
-            evidence=["pattern:account", "keyword:계좌"],
-            legal_basis=LEGAL_BASIS,
-            extra={"digits": digits, "length": len(digits), "category": CATEGORY},
-        )
+    def claim(start: int, raw: str) -> bool:
+        end = start + len(raw)
+        index = bisect.bisect_right(starts, start)
+        if index and ends[index - 1] > start:
+            return False
+        if index < len(starts) and starts[index] < end:
+            return False
+        starts.insert(index, start)
+        ends.insert(index, end)
+        return True
 
-    # 2) 은행명 anchor (앞)
-    for m in _BANK_BEFORE_PATTERN.finditer(text):
-        raw = m.group(1).rstrip()
-        digits = _normalize_and_check(raw)
-        if digits is None:
+    # 1) 열 머리글 anchor — 명부에서 머리글은 값과 다른 셀에 있다.
+    #    ``계좌번호`` 열 아래(또는 옆)의 값은 인접 규칙이 전부 실패한다.
+    for value in iter_column_values(text, LABEL):
+        if _normalize_and_check(value.text) is None:
             continue
-        span = (m.start(1), m.start(1) + len(raw))
-        if span in seen or any(s < span[1] and span[0] < e for s, e in seen):
+        if not claim(value.start, value.text):
             continue
-        seen.add(span)
-        bank = m.group(0).split(raw)[0].strip(": ")
-        yield DetectionResult(
-            label=LABEL, text=raw, start=span[0], end=span[1],
-            risk_level=RiskLevel.HIGH, confidence=0.9,
-            evidence=["pattern:account", f"keyword:bank({bank})", "position:before"],
-            legal_basis=LEGAL_BASIS,
-            extra={"digits": digits, "length": len(digits),
-                   "bank": bank, "category": CATEGORY},
-        )
+        yield _result(value.text, value.start,
+                      [f"column:{value.header}"], {"header": value.header})
 
-    # 3) 은행명 anchor (뒤)
-    for m in _BANK_AFTER_PATTERN.finditer(text):
-        raw = m.group(1).rstrip()
-        digits = _normalize_and_check(raw)
-        if digits is None:
-            continue
-        span = (m.start(1), m.start(1) + len(raw))
-        if span in seen or any(s < span[1] and span[0] < e for s, e in seen):
-            continue
-        seen.add(span)
-        bank = m.group(0).split(raw)[-1].strip(": ")
-        yield DetectionResult(
-            label=LABEL, text=raw, start=span[0], end=span[1],
-            risk_level=RiskLevel.HIGH, confidence=0.9,
-            evidence=["pattern:account", f"keyword:bank({bank})", "position:after"],
-            legal_basis=LEGAL_BASIS,
-            extra={"digits": digits, "length": len(digits),
-                   "bank": bank, "category": CATEGORY},
-        )
+    # 2) "계좌" 키워드 anchor (앞 / 뒤)
+    for pattern, position in ((_KEYWORD_PATTERN, "before"),
+                              (_KEYWORD_AFTER_PATTERN, "after")):
+        for m in pattern.finditer(text):
+            raw = m.group(1).rstrip()
+            if _normalize_and_check(raw) is None:
+                continue
+            if not claim(m.start(1), raw):
+                continue
+            yield _result(raw, m.start(1),
+                          ["keyword:계좌", f"position:{position}"])
+
+    # 3) 은행명 anchor (앞 / 뒤)
+    for pattern, position in ((_BANK_BEFORE_PATTERN, "before"),
+                              (_BANK_AFTER_PATTERN, "after")):
+        for m in pattern.finditer(text):
+            raw = m.group(1).rstrip()
+            if _normalize_and_check(raw) is None:
+                continue
+            if not claim(m.start(1), raw):
+                continue
+            whole = m.group(0)
+            bank = (whole[:whole.index(raw)] if position == "before"
+                    else whole[whole.index(raw) + len(raw):]).strip(": \t\n")
+            yield _result(raw, m.start(1),
+                          [f"keyword:bank({bank})", f"position:{position}"],
+                          {"bank": bank})

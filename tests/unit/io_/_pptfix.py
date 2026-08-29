@@ -23,12 +23,18 @@ def container(rec_type: int, children: list[bytes]) -> bytes:
     return struct.pack("<HHI", 0x000F, rec_type, len(body)) + body
 
 
+def _paragraphs(text: str) -> str:
+    """PowerPoint 는 문단 끝을 0x0D 로 저장한다. 픽스처도 그렇게 써야
+    실제 파일과 같은 경로를 탄다."""
+    return text.replace("\r\n", "\r").replace("\n", "\r")
+
+
 def text_chars(text: str) -> bytes:
-    return atom(TEXT_CHARS_ATOM, text.encode("utf-16-le"))
+    return atom(TEXT_CHARS_ATOM, _paragraphs(text).encode("utf-16-le"))
 
 
 def text_bytes(text: str) -> bytes:
-    return atom(TEXT_BYTES_ATOM, text.encode("latin-1"))
+    return atom(TEXT_BYTES_ATOM, _paragraphs(text).encode("latin-1"))
 
 
 def build_ppt(

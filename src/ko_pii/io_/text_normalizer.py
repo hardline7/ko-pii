@@ -11,9 +11,12 @@ PDF 텍스트 추출기는 글자 좌표 기반이라:
 """
 from __future__ import annotations
 
+import bisect
 import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
+
+from ko_pii.dictionaries.field_labels import FIELD_LABEL_LINE_STARTS
 
 if TYPE_CHECKING:
     from ko_pii.core.types import DetectionResult
@@ -27,6 +30,20 @@ _MID_PII_NEWLINE = re.compile(
     r'(?<=[0-9])\n(?=[A-Za-z])'
 )
 _MID_KOREAN_NEWLINE = re.compile(r'(?<=[가-힣])\n(?=[가-힣])')
+
+# 한글-줄바꿈-한글 이어붙이기의 예외: 다음 줄이 **새 항목**으로 시작하면
+# 잇지 않는다. "성명 김진호\n주민등록번호 880101-..." 를 이어 붙이면
+# "김진호주민등록번호" 가 되어 **이름이 통째로 사라진다** — 신청서·이력서
+# 양식에서 가장 흔한 배치라 영향이 크다.
+# 라벨 뒤에 한글이 이어지면("이름을 부르며") 항목 머리글이 아니라 문장이다.
+_NEW_FIELD_LINE = re.compile(
+    r'[ \t\u3000]*(?:'
+    + "|".join(
+        re.escape(label)
+        for label in sorted(FIELD_LABEL_LINE_STARTS, key=len, reverse=True)
+    )
+    + r')(?![가-힣])'
+)
 _SOFT_LINEBREAK = re.compile(r'(?<!\n)\n(?!\n)')
 
 # --- 칸별 공백 정규화 패턴 ---
@@ -95,21 +112,41 @@ def _is_form_field_spacing(fragment: str) -> bool:
     return True
 
 
+def _overlaps(starts: list[int], ends: list[int], s: int, e: int) -> bool:
+    """``[s, e)`` 가 이미 잡힌 구간과 겹치는가.
+
+    ``starts`` 는 오름차순이고 구간끼리는 겹치지 않는다 (``finditer`` 보장).
+    """
+    index = bisect.bisect_right(starts, s) - 1
+    if index >= 0 and ends[index] > s:       # s 를 품는 구간이 있다
+        return True
+    index = bisect.bisect_left(starts, e) - 1
+    return index >= 0 and starts[index] < e <= ends[index]
+
+
 def _collapse_spaced_field(text: str) -> tuple[str, list[int]]:
     """칸별 공백 패턴의 공백을 제거하고 offset 맵 반환."""
     # 두 패턴의 매치를 합쳐서 위치순 정렬
     matches: list[tuple[int, int]] = []
     for m in _SPACED_FIELD.finditer(text):
         matches.append((m.start(), m.end()))
+    # 겹침 판정은 이분 탐색으로. 선형으로 훑으면 칸이 많은 서식에서 O(n²) 가
+    # 된다 — 2 만 5 천 칸짜리 명부 PDF 하나에 18 초가 걸렸다. 전수 스캔이라
+    # 파일 하나의 이 비용이 그대로 점검 시간이 된다.
+    starts = [ms for ms, _me in matches]
+    ends = [me for _ms, me in matches]
     for m in _SPACED_FIELD_WITH_HYPHEN.finditer(text):
         # 기본 패턴과 겹치지 않는 경우만 추가
         s, e = m.start(), m.end()
-        if any(ms <= s < me or ms < e <= me for ms, me in matches):
+        if _overlaps(starts, ends, s, e):
             continue
         # 값과 값 사이의 공백까지 지워 두 PII 를 하나로 붙이는 것을 막는다.
         if not _is_form_field_spacing(m.group(1)):
             continue
         matches.append((s, e))
+        index = bisect.bisect_left(starts, s)   # 정렬을 유지해야 이분 탐색이 산다
+        starts.insert(index, s)
+        ends.insert(index, e)
     matches.sort()
 
     result: list[str] = []
@@ -162,6 +199,8 @@ def normalize_for_detection(
     remove_positions: set[int] = set()
     if join_korean_wrap:
         for m in _MID_KOREAN_NEWLINE.finditer(text_p1):
+            if _NEW_FIELD_LINE.match(text_p1, m.start() + 1):
+                continue
             remove_positions.add(m.start())
 
     replace_positions: set[int] = set()
