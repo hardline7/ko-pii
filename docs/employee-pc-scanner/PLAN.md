@@ -931,15 +931,28 @@ CI 는 기존 `ci.yml`(pytest · ruff · mypy · 빌드 · 합성 회귀)에 스
 | 압축·메일·덤프 파서 | `io_/archive.py` `io_/mail.py` `io_/dump.py` | 완료 |
 | 대시보드 7개 화면 | `server/web/`, `app/api/dashboard.py` | 완료 |
 | 증적 Export | `server/app/exports/` (XLSX 3종 + PDF) | 완료 |
-| 테스트 | 라이브러리 1119건, 서버 64건 | 완료 |
+| 형태 내성 코퍼스 | `tests/unit/io_/test_format_layout_corpus.py` (294셀 · 17,614건) | 완료 |
+| 테스트 | 라이브러리 1902건, 서버 64건 | 완료 |
 
 ### 남은 작업
 
-1. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
-2. 파일럿 토큰 → 사내 SSO 교체 (`app/rbac.py`, `app/session.py`)
-3. `.7z`/`.rar` 압축 — 현재는 열람불가로 집계만 한다. 건수를 보고 판단
-4. `ko_pii/scanner/` 프로토타입 — `config` `walker` `extract` `verdict` `payload` 최소 구현.
-   로컬 디렉토리 스캔 → 등급 판정 → 페이로드 JSON 출력. **Phase 0 측정에 바로 투입 가능한 형태.**
+**배포를 막는 것**
+
+1. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여). 서명 없는 실행파일은
+   SmartScreen/Gatekeeper에 걸려 직원이 실행할 수 없다.
+2. Phase 0 임계값 측정 — 실제 업무문서 50~100건에 정답을 붙여 등급 임계값을
+   확정한다. `ko-pii-scan --self-check` 로 전송 없이 바로 잴 수 있다.
+   **이 숫자가 확정되기 전에는 대시보드·증적의 건수가 확정되지 않는다.**
+
+**운영 전환 전**
+
+3. 파일럿 토큰 → 사내 SSO 교체 (`app/rbac.py`, `app/session.py`)
+4. 직원 사전 고지문 확정 (§13) — 점검 근거·범위·보관기간
+5. ISMS-P 인증기준 번호(§14) 최신 고시본 대조
+
+**측정 후 판단**
+
+6. `.7z`/`.rar` 압축 — 현재는 열람불가로 집계만 한다. 실제 건수를 보고 결정
 
 ### 추가 확인 필요 사항
 
