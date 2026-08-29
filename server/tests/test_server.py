@@ -21,7 +21,7 @@ os.environ.setdefault("KPII_MASTER_KEY", "test-master-key")
 from app import auth, db, settings as settings_mod  # noqa: E402
 from app.api import ingest as ingest_api  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models import Asset, Finding, FindingSample, Scan  # noqa: E402
+from app.models import Action, Asset, Finding, FindingSample, Scan  # noqa: E402
 from app.rbac import Role, dev_token  # noqa: E402
 
 RAW_RRN = "880101-1234568"
@@ -308,3 +308,116 @@ class TestStartupGuard:
         with pytest.raises(settings_mod.ConfigError):
             create_app("sqlite://")
         settings_mod.reset_cache()
+
+
+class TestActionVerification:
+    """조치 이행 확인 — "삭제했다"는 신고를 다음 회차 스캔으로 검증한다."""
+
+    def _submit_with_findings(self, client, asset_id, key, scan_id, paths,
+                              *, nonce, unreadable=None, files_scanned=10):
+        body = payload(scan_id)
+        body["scan"]["files_scanned"] = files_scanned
+        body["findings"] = [
+            {
+                "path": p, "filename": p.rsplit("\\", 1)[-1], "verdict": "HIGH",
+                "labels": {"RRN": 1},
+                "samples": [{"label": "RRN", "masked": "880101-1******"}],
+            }
+            for p in paths
+        ]
+        body["unreadable"] = [
+            {"path": p, "reason": "encrypted"} for p in (unreadable or [])
+        ]
+        return submit(client, asset_id, key, body, nonce=nonce)
+
+    def _record_action(self, client, finding_id):
+        return client.post(
+            f"/api/v1/findings/{finding_id}/actions",
+            params={"kind": "DELETE"},
+            headers={"X-KPII-Token": dev_token(Role.PRIVACY_OFFICER, "dpo")},
+        )
+
+    def test_deleted_file_gets_verified_on_next_scan(self, client):
+        asset_id, key = enroll(client)
+        self._submit_with_findings(
+            client, asset_id, key, "s1", [r"C:\a.xlsx"], nonce="v1"
+        )
+        session = next(db.get_session())
+        finding_id = session.query(Finding).one().id
+        assert self._record_action(client, finding_id).status_code == 201
+
+        # 다음 회차 — 그 파일이 사라졌다
+        self._submit_with_findings(
+            client, asset_id, key, "s2", [r"C:\b.xlsx"], nonce="v2"
+        )
+        session = next(db.get_session())
+        action = session.query(Action).one()
+        assert action.verified_scan_id == "s2"
+
+    def test_still_present_file_is_not_verified(self, client):
+        asset_id, key = enroll(client)
+        self._submit_with_findings(
+            client, asset_id, key, "s1", [r"C:\a.xlsx"], nonce="v1"
+        )
+        session = next(db.get_session())
+        finding_id = session.query(Finding).one().id
+        self._record_action(client, finding_id)
+
+        # 파일이 그대로 남아 있다 — 조치 미이행
+        self._submit_with_findings(
+            client, asset_id, key, "s2", [r"C:\a.xlsx"], nonce="v2"
+        )
+        session = next(db.get_session())
+        assert session.query(Action).one().verified_scan_id is None
+
+    def test_empty_scan_verifies_nothing(self, client):
+        """권한 부족·중단으로 0건 스캔이 오면 전부 이행 완료로 둔갑할 수 있다."""
+        asset_id, key = enroll(client)
+        self._submit_with_findings(
+            client, asset_id, key, "s1", [r"C:\a.xlsx"], nonce="v1"
+        )
+        session = next(db.get_session())
+        self._record_action(client, session.query(Finding).one().id)
+
+        self._submit_with_findings(
+            client, asset_id, key, "s2", [], nonce="v2", files_scanned=0
+        )
+        session = next(db.get_session())
+        assert session.query(Action).one().verified_scan_id is None
+
+    def test_unreadable_file_is_not_treated_as_gone(self, client):
+        """이번에 암호가 걸려 못 읽었을 뿐인 파일을 '없어졌다'고 볼 수 없다."""
+        asset_id, key = enroll(client)
+        self._submit_with_findings(
+            client, asset_id, key, "s1", [r"C:\a.xlsx"], nonce="v1"
+        )
+        session = next(db.get_session())
+        self._record_action(client, session.query(Finding).one().id)
+
+        self._submit_with_findings(
+            client, asset_id, key, "s2", [], nonce="v2",
+            unreadable=[r"C:\a.xlsx"],
+        )
+        session = next(db.get_session())
+        assert session.query(Action).one().verified_scan_id is None
+
+    def test_other_assets_actions_are_untouched(self, client):
+        asset_a, key_a = enroll(client)
+        self._submit_with_findings(
+            client, asset_a, key_a, "s1", [r"C:\a.xlsx"], nonce="v1"
+        )
+        session = next(db.get_session())
+        self._record_action(client, session.query(Finding).one().id)
+
+        # 다른 자산의 스캔은 A 의 조치를 확인해 주지 못한다
+        r = client.post(
+            "/api/v1/assets/enroll",
+            headers={"X-KPII-Bootstrap": "test-bootstrap"},
+            json={"asset": {"hostname": "PC-99", "account": "kim"}},
+        ).json()
+        self._submit_with_findings(
+            client, r["asset_id"], r["enroll_key"], "s9", [r"C:\z.xlsx"], nonce="v9"
+        )
+        session = next(db.get_session())
+        pending = [a for a in session.query(Action).all() if a.verified_scan_id is None]
+        assert len(pending) == 1

@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.models import Action, Asset, AuditLog, Finding, Scan
 from app.rbac import Principal, Role, current_principal, visible_asset_ids
+from app.verification import verify_actions
+
+__all__ = ["router", "verify_actions"]
 
 router = APIRouter(prefix="/api/v1", tags=["query"])
 
@@ -221,31 +224,3 @@ def record_action(
     session.add(action)
     session.commit()
     return {"id": action.id, "kind": action.kind, "verified": False}
-
-
-def verify_actions(session: Session, scan: Scan) -> int:
-    """새 스캔을 기준으로 조치 이행을 검증.
-
-    이전 회차에 조치했다고 기록된 파일이 이번 스캔 결과에 없으면 실제로
-    사라진 것으로 보고 ``verified_scan_id`` 를 채운다. 반환값은 확인된 건수.
-    """
-    still_present = set(
-        session.scalars(
-            select(Finding.path).where(Finding.scan_id == scan.id)
-        )
-    )
-    pending = session.scalars(
-        select(Action)
-        .join(Finding, Action.finding_id == Finding.id)
-        .join(Scan, Finding.scan_id == Scan.id)
-        .where(Action.verified_scan_id.is_(None))
-        .where(Scan.asset_id == scan.asset_id)
-    )
-    verified = 0
-    for action in pending:
-        if action.finding.path not in still_present:
-            action.verified_scan_id = scan.id
-            verified += 1
-    if verified:
-        session.commit()
-    return verified

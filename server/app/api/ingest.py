@@ -27,6 +27,7 @@ from app.schemas import (
     ScanSubmission,
 )
 from app.settings import server_settings
+from app.verification import verify_actions
 
 router = APIRouter(prefix="/api/v1", tags=["ingest"])
 
@@ -262,6 +263,17 @@ def _store(
                  target=scan.id, source_ip=source_ip)
     )
     session.commit()
+
+    # 새 스캔이 들어온 시점이 조치 이행을 확인할 수 있는 유일한 시점이다.
+    # 이전 회차에 "삭제했다"고 기록된 파일이 이번 결과에 없으면 확인 처리한다.
+    verified = verify_actions(session, scan)
+    if verified:
+        session.add(
+            AuditLog(actor="system", verb="action.verified",
+                     target=f"{scan.id}:{verified}", source_ip=source_ip)
+        )
+        session.commit()
+
     return ScanAccepted(
         scan_id=scan.id,
         findings_stored=len(submission.findings),
