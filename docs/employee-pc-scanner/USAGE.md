@@ -65,8 +65,11 @@ pip install -e ".[scan-server]"
 
 export KPII_BOOTSTRAP_KEY=<자산 등록용 공유 비밀>
 export KPII_MASTER_KEY=<등록키 봉인용 마스터 키>
-export KPII_OPERATOR_PASSWORD=<대시보드 로그인 비밀번호>
+export KPII_OPERATOR_PASSWORD=<대시보드 로그인 비밀번호>   # 파일럿 전용
 export KPII_DB_URL=sqlite:///./ko-pii-scan.sqlite   # 규모가 커지면 postgresql://
+
+# 운영에서는 사내 디렉터리 인증을 쓴다 (아래 "사내 디렉터리(LDAP) 인증" 참고)
+# set -a && . server/.env && set +a
 
 uvicorn --app-dir server --factory app.main:create_app --host 0.0.0.0 --port 8000
 ```
@@ -131,8 +134,57 @@ uvicorn --app-dir server --factory app.main:create_app --host 0.0.0.0 --port 800
 | `privacy_officer` | 전사 | 전체 경로 (조회가 감사로그에 남음) |
 | `auditor` | 전사 | 경로·샘플 비노출 |
 
-> 파일럿 토큰(`X-KPII-Token: role:account`)은 `app.rbac._parse_token` 한 곳에만
-> 있다. 운영 전환 시 이 함수를 사내 SSO 검증으로 교체한다.
+### 사내 디렉터리(LDAP) 인증
+
+`KPII_LDAP_URL` 을 설정하면 대시보드 로그인이 사내 디렉터리 인증으로 바뀐다.
+**파일럿 공유 비밀번호는 그 즉시 통하지 않는다** — 두 방식이 함께 살아 있으면
+공유 비밀번호 하나로 전사 열람이 다시 열리기 때문이다.
+
+바뀌는 것은 두 가지다.
+
+1. **비밀번호를 사용자 본인 DN 으로 재바인드해서 검증한다.** 서비스 계정은
+   사용자 DN 을 *찾는* 데만 쓰고 인증에는 쓰지 않는다.
+2. **역할이 그룹 소속에서만 정해진다.** 로그인 화면의 역할 선택 칸이 사라지고,
+   폼에 `role` 을 실어 보내도 무시된다. 매핑되는 그룹이 없는 계정은 **로그인이
+   거부**된다 — 기본 역할을 주지 않는다.
+
+설정은 전부 환경변수다. 예시와 설명은 `server/.env.example` 에 있다
+(`.env` 는 `.gitignore` 에 걸려 있다 — 자격증명이 저장소에 들어가면 안 된다).
+
+```bash
+cp server/.env.example server/.env    # 채운 뒤
+set -a && . server/.env && set +a
+```
+
+**트리 구조는 회사마다 다르다.** 사용자 필터와 그룹 조회 방식을 맞추기 전에
+실제 서버를 한 번 들여다본다. 조회만 하고 아무것도 바꾸지 않는다.
+
+```bash
+cd server
+python -m app.ldap_probe                 # ou · 그룹 · 사용자 샘플
+python -m app.ldap_probe --account hong  # 이 계정이 어떤 역할을 받는지
+```
+
+`--account` 는 비밀번호 없이 **검색 결과와 역할 판정만** 보여주므로, 그룹
+매핑이 맞는지 로그인 전에 확인할 수 있다.
+
+몇 가지 주의점:
+
+- 그룹을 여러 개 적을 때는 `|` 또는 줄바꿈으로 구분한다. **콤마는 쓰지 않는다**
+  — DN 안에 콤마가 들어 있어 조각나거나 한 덩어리로 붙는다. 잘못 적으면 서버가
+  기동 때 거절한다.
+- OpenLDAP 은 `memberOf` 오버레이가 꺼져 있는 경우가 많다. 그때는 그룹을
+  역방향으로 검색한다(`KPII_LDAP_GROUP_FILTER`). 자동으로 넘어간다.
+- 사설 CA 로 발급한 LDAPS 인증서라면 `KPII_LDAP_CA_CERT` 로 CA 를 지정한다.
+  검증을 끄려면(`KPII_LDAP_TLS_VERIFY=0`) `KPII_LDAP_TLS_INSECURE_ACK=yes` 를
+  함께 설정해야 한다 — 조용히 중간자 공격에 노출되지 않도록 한 번 더 묻는다.
+- 한 사람이 여러 그룹에 속하면 **폭이 넓은 역할**이 이긴다
+  (`privacy_officer` > `auditor` > `manager` > `owner`). 어느 그룹이 역할을
+  정했는지 감사로그에 남는다.
+
+LDAP 을 아직 켜지 않았더라도, 운영 서버라면 `KPII_DEV_AUTH=0` 으로 파일럿
+로그인을 꺼 둔다. 파일럿 토큰(`X-KPII-Token: role:account`)도 같은 스위치로
+막힌다.
 
 ## 3. 원문이 전송되지 않는다는 보증
 

@@ -28,6 +28,7 @@
   <p class="sub">점검 결과 조회 · 증적 산출</p>
   <label for="account">계정</label>
   <input id="account" name="account" required autocomplete="username">
+{% if not ldap %}
   <label for="role">역할</label>
   <select id="role" name="role">
     <option value="privacy_officer">개인정보보호 담당자 — 전사</option>
@@ -35,12 +36,20 @@
     <option value="auditor">감사 — 통계만</option>
     <option value="owner">본인 자산</option>
   </select>
-  <label for="password">운영 비밀번호</label>
+{% endif %}
+  <label for="password">{{ "비밀번호" if ldap else "운영 비밀번호" }}</label>
   <input id="password" name="password" type="password" required
          autocomplete="current-password">
   {% if error %}<div class="err">{{ error }}</div>{% endif %}
   <button type="submit">로그인</button>
-  <p class="pilot">파일럿용 인증입니다. 운영 전환 시 사내 SSO 로 교체합니다
-    (<code>app/rbac.py</code>, <code>app/session.py</code>).</p>
+{% if ldap %}
+  <p class="pilot">사내 디렉터리 계정으로 로그인합니다. <strong>역할은 그룹
+    소속에서 정해집니다</strong> — 화면에서 고를 수 없습니다. 권한이 맞지
+    않으면 개인정보보호 담당자에게 그룹 등록을 요청하십시오.</p>
+{% else %}
+  <p class="pilot">파일럿용 인증입니다. 운영 전환 시
+    <code>KPII_LDAP_*</code> 환경변수를 설정하면 사내 디렉터리 인증으로
+    바뀌고, 역할 선택 칸이 사라집니다.</p>
+{% endif %}
 </form>
 </body></html>

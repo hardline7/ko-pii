@@ -56,3 +56,8 @@ data/generated_eval.raw.jsonl
 
 # 내부 실험(비공개)
 experiments/
+
+# 서버 설정 — 사내 디렉터리 자격증명이 들어간다. 절대 커밋하지 않는다.
+.env
+.env.*
+!.env.example

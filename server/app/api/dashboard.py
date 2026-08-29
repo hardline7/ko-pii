@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -18,6 +19,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import ldap_auth
+from app import ldap_settings as ldap_settings_mod
+from app import rbac
 from app import session as session_mod
 from app.db import get_session
 from app.models import Action, AuditLog, Finding, Scan, Unreadable
@@ -33,6 +37,8 @@ from app.reporting import (
     previous_cycle,
 )
 from app.settings import server_settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["dashboard"])
 
@@ -64,40 +70,80 @@ _VERDICT_MEANING = {
 # ─────────────────────────────────────────────────────────────────
 # 로그인
 # ─────────────────────────────────────────────────────────────────
+#: 어느 쪽이 틀렸는지 알려주지 않는다 — 계정 존재 여부를 흘리지 않기 위해서.
+_LOGIN_FAILED = "계정 또는 비밀번호를 확인해 주세요."
+
+
 @router.get("/login", response_class=HTMLResponse)
 def login_form(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "login.html", {"error": None})
+    return templates.TemplateResponse(
+        request, "login.html",
+        {"error": None, "ldap": ldap_settings_mod.is_configured()},
+    )
+
+
+def _login_error(request: Request, message: str, code: int) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request, "login.html",
+        {"error": message, "ldap": ldap_settings_mod.is_configured()},
+        status_code=code,
+    )
+
+
+def _authenticate(account: str, password: str, role: str):
+    """(역할, 역할 근거). 실패하면 ``None``.
+
+    LDAP 이 설정돼 있으면 **그쪽만** 쓴다. 파일럿 로그인으로 조용히 되돌아가면
+    공유 비밀번호 하나로 전사 열람이 다시 열린다.
+    """
+    if ldap_settings_mod.is_configured():
+        identity = ldap_auth.authenticate(account, password)
+        if identity is None:
+            return None
+        return identity.role, identity.granted_by
+
+    import secrets
+
+    expected = server_settings().operator_password
+    if not expected or not secrets.compare_digest(password, expected):
+        return None
+    if not rbac.is_dev_auth_enabled():
+        return None
+    try:
+        # 파일럿에서만 폼이 역할을 정한다. 운영에서는 LDAP 그룹이 정한다.
+        return Role(role), "pilot-form"
+    except ValueError:
+        return None
 
 
 @router.post("/login")
 def login_submit(
     request: Request,
     account: str = Form(...),
-    role: str = Form(...),
     password: str = Form(...),
+    role: str = Form(default=Role.AUDITOR.value),
     db: Session = Depends(get_session),
 ) -> Any:
-    import secrets
-
-    settings = server_settings()
-    expected = settings.operator_password
-    ok = bool(expected) and secrets.compare_digest(password, expected)
+    if not account.strip():
+        return _login_error(request, _LOGIN_FAILED,
+                            status.HTTP_401_UNAUTHORIZED)
     try:
-        parsed_role = Role(role)
-    except ValueError:
-        ok = False
-        parsed_role = Role.AUDITOR
-
-    if not ok or not account.strip():
-        # 어느 쪽이 틀렸는지 알려주지 않는다.
-        return templates.TemplateResponse(
-            request, "login.html",
-            {"error": "계정 또는 비밀번호를 확인해 주세요."},
-            status_code=status.HTTP_401_UNAUTHORIZED,
+        resolved = _authenticate(account.strip(), password, role)
+    except ldap_auth.LdapUnavailable:
+        # 디렉터리 장애를 비밀번호 오류로 안내하면 담당자가 엉뚱한 곳을 본다.
+        logger.exception("LDAP 조회 실패")
+        return _login_error(
+            request, "인증 서버에 연결하지 못했습니다. 관리자에게 문의하십시오.",
+            status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+    if resolved is None:
+        return _login_error(request, _LOGIN_FAILED,
+                            status.HTTP_401_UNAUTHORIZED)
+    parsed_role, granted_by = resolved
 
     db.add(AuditLog(
-        actor=account, verb="dashboard.login", target=parsed_role.value,
+        actor=account, verb="dashboard.login",
+        target=f"{parsed_role.value} ({granted_by})",
         source_ip=request.client.host if request.client else "",
     ))
     db.commit()
