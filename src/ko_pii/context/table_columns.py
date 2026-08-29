@@ -41,7 +41,9 @@ _MIN_ROWS = 2
 
 #: 셀 양끝에서 벗겨낼 따옴표·괄호. SQL 덤프(``'김진호'``)와
 #: JSON(``"계좌번호": "110-..."``) 이 값에 이런 껍질을 남긴다.
-_CELL_TRIM = " \t　'\"`’”“‘()[]{}"
+#: ``\r`` 은 CRLF 로 저장된 CSV 에서 **마지막 열에만** 남아, 그 열의 머리글만
+#: 사전 조회에 실패한다 — 명부의 끝 열이 통째로 미탐이 되는 조용한 구멍이다.
+_CELL_TRIM = " \t\r　'\"`’”“‘()[]{}"
 
 _HEADER_LOOKUP: dict[str, str] = {
     key.replace(" ", "").casefold(): label for key, label in HEADER_MAP.items()
@@ -145,11 +147,14 @@ def iter_column_values(text: str, label: str) -> Iterator[ColumnValue]:
         targets = [i for i, name in recognized.items() if name == label]
         if not targets:
             continue
-        width = _width(header_row)
         for data_row in rows[index + 1:]:
-            # SQL 덤프의 ``(...),`` 처럼 줄 끝 구분자가 빈 칸을 하나 더 만든다.
-            # 칸 수를 그대로 비교하면 표가 여기서 끊긴 것으로 오판한다.
-            if len(data_row) != len(header_row) and _width(data_row) != width:
+            # 칸 수를 머리글과 **정확히** 비교하면 표가 여기서 끊긴 것으로
+            # 오판한다. 두 가지가 정상적으로 칸 수를 바꾸기 때문이다.
+            #   - SQL 덤프의 ``(...),`` 는 줄 끝 구분자가 빈 칸을 하나 더 만든다.
+            #   - 스프레드시트 리더는 **줄 끝의 빈 칸을 생략** 한다. 미기재
+            #     항목이 뒤쪽 열에 있는 명부가 여기서 통째로 끊겼다.
+            # 줄 끝의 빈 칸을 뺀 폭이 머리글보다 넓어지면 다른 표로 본다.
+            if _width(data_row) > len(header_row) or len(data_row) < 2:
                 break       # 표가 끝났다
             if len({i for i, (c, _s, _e) in enumerate(data_row)
                     if _lookup(c)}) >= _MIN_HEADERS:

@@ -51,6 +51,21 @@ class TestStopsAtFieldLabels:
         assert "그의이름을" in _normalized("그의\n이름을 부르며 다가왔다")
 
 
+class TestStopsAtLabelOnlyLines:
+    """세로 배치 양식 — 라벨이 한 줄, 값이 다음 줄."""
+
+    def test_label_line_is_not_glued_to_its_value(self):
+        text = "성명\n김진호\n주소\n서울특별시 강남구 테헤란로 152"
+        normalized = _normalized(text)
+        assert "성명김진호" not in normalized
+        labels = {d.label for d in detect_all(normalized)}
+        assert {"PERSON", "ADDRESS"} <= labels
+
+    @pytest.mark.parametrize("label", ["성명", "주소", "계좌번호", "여권번호"])
+    def test_every_label_line(self, label):
+        assert f"{label}값" not in _normalized(f"{label}\n값이어짐")
+
+
 class TestRecordSeparatorMode:
     def test_table_newlines_are_never_joined(self):
         """명부는 줄바꿈이 레코드 구분자다 — 이으면 모든 이름이 사라진다."""

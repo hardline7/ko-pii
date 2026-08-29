@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ko_pii.dictionaries.common_words import is_common_word
+from ko_pii.patterns._anchors import GAP_CHARS as _GAP_CHARS
 from ko_pii.dictionaries.surnames import surname_prefix_len
 from ko_pii.dictionaries.titles import is_title, is_gov_title
 from ko_pii.dictionaries.agencies import is_agency
@@ -41,12 +42,18 @@ class Score:
     evidence: list[str] = field(default_factory=list)
 
 
-#: 항목 라벨과 값 사이에 올 수 있는 구분자·따옴표·괄호.
-_LABEL_SEPARATORS = " \t\u3000:：,、|;/'\"`’”“‘()[]{}<>·-–—=>"
+#: 항목 라벨과 값 사이에 올 수 있는 것 — 구분자·따옴표·괄호·점선 채움·줄바꿈.
+#: 나머지 키워드 anchor 검출기와 같은 어휘를 쓴다.
+_LABEL_SEPARATORS = _GAP_CHARS + "-–—\n\r"
 
 
-def _has_field_label_before(text: str, start: int, window: int = 6) -> str | None:
-    """Look for a name-field label like "성명:" within ``window`` chars before."""
+def _has_field_label_before(text: str, start: int, window: int = 30) -> str | None:
+    """Look for a name-field label like "성명:" within ``window`` chars before.
+
+    창을 넓게 잡아도 되는 이유는 라벨과 값 **사이가 전부 구분자여야** 한다는
+    조건이 따로 있기 때문이다. 인쇄 서식의 점선 채움
+    (``성명 ............ 김진호``)과 세로 배치(``성명`` 다음 줄에 값)를 덮는다.
+    """
     from ko_pii.dictionaries.field_labels import FIELD_LABELS_NAME
     head = text[max(0, start - window - 4): start]
     # Strip whitespace and common separators
@@ -60,9 +67,22 @@ def _has_field_label_before(text: str, start: int, window: int = 6) -> str | Non
         # 명부를 평문으로 뽑으면 ``성명,김진호`` / ``'성명','김진호'`` 처럼
         # 공백 없이 붙는다. 콜론만 허용하면 CSV·SQL 덤프의 이름이 통째로
         # 미탐이 된다.
-        if between.strip(_LABEL_SEPARATORS) == "":
-            return label
+        if between.strip(_LABEL_SEPARATORS) != "":
+            continue
+        if "\n" in between and not _label_owns_its_line(text, start, head, idx):
+            # 줄바꿈을 건너뛰는 것은 **세로 배치 양식** 에서만 허용한다.
+            # 아무 줄 끝에나 라벨이 있으면 다음 줄 첫 낱말이 전부 이름
+            # 후보가 되어 오탐이 늘어난다.
+            continue
+        return label
     return None
+
+
+def _label_owns_its_line(text: str, start: int, head: str, idx: int) -> bool:
+    """라벨이 **자기 줄을 통째로** 차지하는가 — 세로 배치 양식의 표식."""
+    label_start = start - len(head) + idx
+    line_start = text.rfind("\n", 0, label_start) + 1
+    return text[line_start:label_start].strip() == ""
 
 
 def _has_title_adjacent(text: str, start: int, end: int, window: int = 5) -> tuple[str | None, bool]:

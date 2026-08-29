@@ -32,20 +32,27 @@ _EXCLUDE = ["URL", "IP"]
 
 #: 남아 있는 미탐. **코퍼스 쪽 한계** 라 값을 낮춰 잠가 두고 이유를 적는다.
 #: 값은 "이 셀에서 검출돼야 하는 최소 건수".
+#:
+#: 전부 ``transposed`` × 레코드 포맷(JSON/XML/SQL) 조합이다. 레코드 리스트를
+#: 전치하면 **키 자리에 사람 이름이 들어간다** (``{"김진호": "110-123-456789"}``).
+#: 항목 머리글이 문서 어디에도 남지 않아 계좌번호·우편번호를 다른 숫자와
+#: 가를 근거가 없다. 실제로 존재하지 않는 배치지만, 코퍼스에서 빼기보다
+#: 한계를 적어 두는 쪽을 택했다.
 KNOWN_GAPS: dict[tuple[str, str, str], int] = {
-    # 레코드 리스트를 전치한 JSON 은 키가 *사람 이름* 이 된다
-    # (``{"김진호": "110-123-456789"}``). 계좌 키워드도 열 머리글도 문서
-    # 어디에도 없어 원리상 계좌번호와 다른 13 자리 숫자를 가를 수 없다 —
-    # 실제로 존재하지 않는 배치라 여기서는 0 으로 잠근다.
     ("json", "transposed", "ACCOUNT"): 0,
-    # SQL 덤프의 머리글은 주석 한 줄(``-- columns: '성명','김진호',...``)
-    # 이고, 전치 탓에 그 자리에 사람 이름이 들어간다. "이하나" 는 흔한 낱말
-    # ("하나") 과 겹쳐 이 약한 문맥에서는 점수가 임계값에 못 미친다.
-    ("sql", "transposed", "PERSON"): 2,
+    ("json", "transposed", "POSTAL_CODE"): 1,
+    ("xml", "transposed", "ACCOUNT"): 0,
+    ("xml", "transposed", "POSTAL_CODE"): 1,
+    # SQL 덤프의 머리글은 주석 한 줄이고, 전치 탓에 그 자리에 사람 이름이
+    # 들어간다. "이하나" 는 흔한 낱말("하나")과 겹쳐 이 약한 문맥에서는
+    # 점수가 임계값에 못 미친다.
+    ("sql", "transposed", "PERSON"): 4,
+    ("dump", "transposed", "PERSON"): 4,
+    ("bak", "transposed", "PERSON"): 4,
 }
 
 #: 전체 재현율 하한. 셀 단위 검사를 통과해도 총량이 무너지면 잡는다.
-_MIN_TOTAL_RECALL = 0.99
+_MIN_TOTAL_RECALL = 0.998
 
 
 def _missing_dep(fmt: str) -> str | None:
@@ -55,52 +62,37 @@ def _missing_dep(fmt: str) -> str | None:
     return None
 
 
-def _cases() -> list[tuple[str, str]]:
-    return (
-        [(fmt, layout) for layout in corpus.TEXT_LAYOUTS
-         for fmt in corpus.TEXT_FORMATS]
-        + [(fmt, layout) for layout in corpus.TABLE_LAYOUTS
-           for fmt in corpus.TABLE_FORMATS]
-    )
-
-
-def _write(fmt: str, layout: str, path: str) -> str:
-    if layout in corpus.TEXT_LAYOUTS:
-        return corpus.TEXT_FORMATS[fmt](path, corpus.TEXT_LAYOUTS[layout]())
-    return corpus.TABLE_FORMATS[fmt](path, corpus.TABLE_LAYOUTS[layout]())
-
-
 def _found(fmt: str, layout: str, tmp_path) -> collections.Counter[str]:
-    path = _write(fmt, layout, str(tmp_path / f"{layout}.{fmt}"))
+    path = corpus.write(fmt, layout, str(tmp_path / f"{layout}.{fmt}"))
     text = read_text(path)
     return collections.Counter(
         d.label for d in detect_all(text, exclude=_EXCLUDE))
 
 
-@pytest.mark.parametrize("fmt,layout", _cases())
+@pytest.mark.parametrize("fmt,layout", corpus.cases())
 def test_every_field_survives(fmt, layout, tmp_path):
     missing = _missing_dep(fmt)
     if missing:
         pytest.skip(f"{missing} 미설치")
     found = _found(fmt, layout, tmp_path)
-    expected = len(corpus.PEOPLE)
+    expected = corpus.expected_counts(layout)
     for label in corpus.FIELDS:
-        floor = KNOWN_GAPS.get((fmt, layout, label), expected)
+        floor = KNOWN_GAPS.get((fmt, layout, label), expected[label])
         assert found.get(label, 0) >= floor, (
-            f"{fmt}/{layout} 의 {label}: {found.get(label, 0)}/{expected} "
+            f"{fmt}/{layout} 의 {label}: {found.get(label, 0)}/{expected[label]} "
             f"(기대 {floor} 이상)"
         )
 
 
 def test_total_recall(tmp_path):
     expected = found = 0
-    for fmt, layout in _cases():
+    for fmt, layout in corpus.cases():
         if _missing_dep(fmt):
             continue
         counts = _found(fmt, layout, tmp_path)
-        for label in corpus.FIELDS:
-            expected += len(corpus.PEOPLE)
-            found += min(counts.get(label, 0), len(corpus.PEOPLE))
+        for label, count in corpus.expected_counts(layout).items():
+            expected += count
+            found += min(counts.get(label, 0), count)
     assert expected > 0
     recall = found / expected
     assert recall >= _MIN_TOTAL_RECALL, f"전체 재현율 {recall:.3f} ({found}/{expected})"

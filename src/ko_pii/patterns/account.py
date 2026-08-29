@@ -20,6 +20,7 @@ import re
 from typing import Iterator
 
 from ko_pii.context.table_columns import iter_column_values
+from ko_pii.patterns._anchors import LABEL_GAP, LABEL_GAP_MULTILINE
 from ko_pii.core.types import DetectionResult, RiskLevel
 
 LABEL = "ACCOUNT"
@@ -63,11 +64,6 @@ _NUMBER = (
     r"(?<![0-9])(?:[0-9]+(?:[ \-][0-9]+){1,5}|[0-9]{10,16})(?![0-9])"
 )
 
-# 키워드와 값 사이에 낄 수 있는 것: 공백·콜론·표 구분자·따옴표. 명부를
-# 평문으로 뽑으면 ``계좌번호,110-...`` / ``"계좌번호": "110-..."`` 처럼 나온다.
-# **한 문자 클래스에 한 번의 수량자** 로 쓴다. ``[ \t]*"?[ \t]*:?[ \t]*`` 처럼
-# 겹치는 선택자를 늘어놓으면 공백이 긴 줄에서 백트래킹이 폭발한다 (ReDoS).
-_GAP = r"[ \t\"'’”“‘:：,|;]{0,8}"
 
 # 은행명 앵커는 "계좌" 앵커보다 **좁게** 잡는다. ``하나``·``우리``·``국민``
 # 같은 약칭은 평범한 낱말이자 이름 조각이라("이하나"), 표 구분자·따옴표까지
@@ -80,13 +76,13 @@ _BANK_GAP = r"[ \t]*[:：]?[ \t]*"
 
 # anchor 1: "계좌" 키워드가 *직전* 에 (콜론·번호 옵션 허용)
 _KEYWORD_PATTERN = re.compile(
-    r"계좌[ \t]{0,2}(?:번호|번)?" + _GAP + r"\n?" + _GAP + r"(" + _NUMBER + r")"
+    r"계좌[ \t]{0,2}(?:번호|번)?" + LABEL_GAP_MULTILINE + r"(" + _NUMBER + r")"
 )
 
 # anchor 2: "계좌" 키워드가 *뒤* 에. 문장에서는 값이 먼저 온다 —
 # "환급금은 110-123-456789 계좌로 입금" 이 대표적이다.
 _KEYWORD_AFTER_PATTERN = re.compile(
-    r"(" + _NUMBER + r")" + _GAP + r"(?:으로|로)?[ \t]{0,4}계좌"
+    r"(" + _NUMBER + r")" + LABEL_GAP + r"(?:으로|로)?[ \t]{0,4}계좌"
 )
 
 # anchor 3: 은행명이 *앞* 에 (선택적 콜론·공백)

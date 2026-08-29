@@ -85,6 +85,31 @@ def _run_shape(s: str) -> list[int]:
     return [m.end() - m.start() for m in _PII_RUN.finditer(s)]
 
 
+def _folded_letters_to_digits(
+    normalized: str, source: str, offset_map: list[int]
+) -> bool:
+    """호몰로그 폴딩이 라틴 글자를 숫자로 바꿨는가.
+
+    폴딩은 ``l234567`` 같은 우회를 펴려고 ``S→5``·``O→0`` 을 치환한다. 그런데
+    **정상 식별번호의 접두 글자** 도 같이 무너진다 — 여권번호 ``S98765432`` 가
+    ``598765432`` 가 되어 라벨이 통째로 사라진다. 길이가 보존되는 1:1 치환이라
+    ``_run_shape`` 가 변화를 못 잡아 원본 재검사도 건너뛰었다.
+
+    폴딩이 실제로 일어난 텍스트에서만 원본을 한 번 더 본다(합집합 → 겹침 해소).
+    """
+    if not offset_map:
+        # 폴딩만 일어난 경우 — 길이가 같아 위치가 1:1 로 맞는다.
+        return any(char.isdigit() and origin.isalpha()
+                   for char, origin in zip(normalized, source))
+    for index, char in enumerate(normalized):
+        if not char.isdigit() or index >= len(offset_map):
+            continue
+        origin = offset_map[index]
+        if 0 <= origin < len(source) and source[origin].isalpha():
+            return True
+    return False
+
+
 def detect_all(
     text: str,
     include: Optional[Iterable[str]] = None,
@@ -128,7 +153,10 @@ def detect_all(
         # 원본 재검사는 invisible 제거가 '영숫자 런 모양'을 바꾼 경우(=PII 경계 융합/분리)만
         # 한다. 한글/공백/이모지 사이의 제로폭 떡칠은 모양이 그대로라 융합이 없으므로
         # 더블패스(검출기 28개 2회)를 건너뛴다 — 제로폭 1자로 비용을 2배 만드는 DoS 완화.
-        if _run_shape(source) != _run_shape(text):
+        if (
+            _run_shape(source) != _run_shape(text)
+            or _folded_letters_to_digits(text, source, offset_map)
+        ):
             for fn in DETECTORS:
                 raw.extend(fn(source))
 

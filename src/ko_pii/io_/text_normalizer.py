@@ -16,7 +16,9 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from ko_pii.dictionaries.field_labels import FIELD_LABEL_LINE_STARTS
+from ko_pii.dictionaries.field_labels import (
+    line_start_alternation as field_label_alternation,
+)
 
 if TYPE_CHECKING:
     from ko_pii.core.types import DetectionResult
@@ -37,12 +39,14 @@ _MID_KOREAN_NEWLINE = re.compile(r'(?<=[가-힣])\n(?=[가-힣])')
 # 양식에서 가장 흔한 배치라 영향이 크다.
 # 라벨 뒤에 한글이 이어지면("이름을 부르며") 항목 머리글이 아니라 문장이다.
 _NEW_FIELD_LINE = re.compile(
-    r'[ \t\u3000]*(?:'
-    + "|".join(
-        re.escape(label)
-        for label in sorted(FIELD_LABEL_LINE_STARTS, key=len, reverse=True)
-    )
-    + r')(?![가-힣])'
+    r'[ \t\u3000]*(?:' + field_label_alternation() + r')(?![가-힣])'
+)
+
+# 세로 배치 양식 — 라벨이 한 줄을 통째로 쓰고 값이 다음 줄에 온다.
+# 이어 붙이면 ``성명`` + ``김진호`` 가 ``성명김진호`` 가 되어 **이름이
+# 사라진다.** 위 규칙은 *다음* 줄만 보므로 이쪽은 따로 본다.
+_FIELD_LABEL_LINE = re.compile(
+    r'[ \t\u3000]*(?:' + field_label_alternation() + r')[ \t\u3000]*'
 )
 _SOFT_LINEBREAK = re.compile(r'(?<!\n)\n(?!\n)')
 
@@ -200,6 +204,9 @@ def normalize_for_detection(
     if join_korean_wrap:
         for m in _MID_KOREAN_NEWLINE.finditer(text_p1):
             if _NEW_FIELD_LINE.match(text_p1, m.start() + 1):
+                continue
+            line_start = text_p1.rfind("\n", 0, m.start()) + 1
+            if _FIELD_LABEL_LINE.fullmatch(text_p1, line_start, m.start()):
                 continue
             remove_positions.add(m.start())
 

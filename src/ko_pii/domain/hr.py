@@ -16,6 +16,7 @@ import re
 from typing import Iterator
 
 from ko_pii.core.types import DetectionResult, RiskLevel
+from ko_pii.patterns._anchors import LABEL_GAP_MULTILINE
 
 LABEL = "EMPLOYEE_ID"
 LEGAL_BASIS = "개인정보보호법 제2조; 국가공무원법 제22조"
@@ -27,7 +28,7 @@ _KEYWORDS = ("사번", "공무원번호", "직원번호", "임용번호", "사�
 
 # 키워드가 *숫자 직전에* (콜론·전각콜론·공백 옵션) 위치해야만 매칭.
 _ANCHOR = re.compile(
-    r"(?:" + "|".join(map(re.escape, _KEYWORDS)) + r")\s*[:：]?\s*$"
+    r"(?:" + "|".join(map(re.escape, _KEYWORDS)) + r")" + LABEL_GAP_MULTILINE + r"$"
 )
 
 _PATTERN = re.compile(

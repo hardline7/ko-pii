@@ -210,3 +210,24 @@ def test_reserved_ip_and_english_section_not_ip() -> None:
 def test_public_ip_still_detected() -> None:
     assert any(d.label == "IP" for d in detect_all("외부 서버 8.8.8.8 접속"))
     assert any(d.label == "IP" for d in detect_all("내부 IP 192.168.0.100"))
+
+
+# --- round-7: 호몰로그 폴딩이 정상 식별번호 접두를 무너뜨리던 문제 ---
+
+def test_passport_prefix_is_not_folded_away() -> None:
+    """폴딩은 ``S→5``·``O→0`` 을 치환해 ``l234567`` 같은 우회를 편다.
+
+    그런데 **정상 식별번호의 접두 글자** 도 같이 무너진다 — 여권번호
+    ``S98765432`` 가 ``598765432`` 가 되어 라벨이 통째로 사라졌다. 길이가
+    보존되는 1:1 치환이라 원본 재검사 조건에도 안 걸렸다.
+    """
+    for value in ("S98765432", "O12345678", "G12345678", "PO12345678",
+                  "PS12345678"):
+        found = [d for d in detect_all(f"여권번호 {value}") if d.label == "PASSPORT"]
+        assert found, f"여권번호 {value} 미탐"
+        assert found[0].text == value
+
+
+def test_homoglyph_evasion_still_blocked() -> None:
+    """접두를 살리면서도 숫자열 안의 호몰로그 우회는 계속 잡아야 한다."""
+    assert detect_all("제 주민등록번호는 9OOlOl-l234567 입니다")

@@ -17,6 +17,9 @@ import re
 from typing import Iterator
 
 from ko_pii.core.types import DetectionResult, RiskLevel
+from ko_pii.dictionaries.field_labels import (
+    line_start_alternation as field_label_alternation,
+)
 from ko_pii.dictionaries.districts import (
     is_country, is_common_dong, is_extra_city,
 )
@@ -94,9 +97,13 @@ _PATTERN_DETAIL = re.compile(
     r')'
 )
 
-# 괄호 안 상세 — "(신정동,롯데캐슬킹덤아파트)" 등
+# 괄호 안 상세 — "(신정동,롯데캐슬킹덤아파트)" 등.
+# 다만 괄호가 **다음 항목** 으로 시작하면 주소가 아니다. 국내 문서는
+# "서울특별시 강남구 역삼동 343-1(우편번호 06236)" 처럼 쓰는데, 여기까지
+# 주소 span 에 넣으면 안에 든 우편번호가 주소에 가려 **통째로 미탐** 이 된다.
 _PATTERN_PAREN_DETAIL = re.compile(
-    r'\s*\([가-힣A-Za-z0-9,·\s]+\)'
+    r'\s*\((?![ \t]*(?:' + field_label_alternation() + r')(?![가-힣]))'
+    r'[가-힣A-Za-z0-9,·\s]+\)'
 )
 
 # 건물명/단지명 — 도로명+번호 뒤 상세주소. 임의 고유명사라 사전 대신 위치로 식별.

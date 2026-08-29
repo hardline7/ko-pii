@@ -33,7 +33,9 @@ from __future__ import annotations
 import re
 from typing import Iterator
 
+from ko_pii.context.table_columns import iter_column_values
 from ko_pii.core.types import DetectionResult, RiskLevel
+from ko_pii.patterns._anchors import LABEL_GAP_MULTILINE
 
 LABEL = "POSTAL_CODE"
 LEGAL_BASIS = "개인정보보호법 제2조"
@@ -59,14 +61,41 @@ _LEGACY = re.compile(
 )
 
 _NEW_WITH_KEYWORD = re.compile(
-    r"(?:우편\s*번호|우편번호|우편)\s*:?\s*"
-    r"([0-9]{5})"
+    r"(?:우편[ \t]{0,2}번호|우편)" + LABEL_GAP_MULTILINE
+    + r"([0-9]{5})"
     r"(?![0-9])"
 )
 
 
+def _emit(code: str, start: int, evidence: list[str],
+          fmt: str, confidence: float) -> DetectionResult:
+    return DetectionResult(
+        label=LABEL, text=code, start=start, end=start + len(code),
+        risk_level=RiskLevel.LOW, confidence=confidence,
+        evidence=["pattern:postal_code", f"format:{fmt}",
+                  f"sido_prefix:{code[:2]}"] + evidence,
+        legal_basis=LEGAL_BASIS,
+        extra={"value": code, "format": fmt, "category": CATEGORY},
+    )
+
+
 def detect(text: str) -> Iterator[DetectionResult]:
     seen: set[tuple[int, int]] = set()
+
+    # 명부에서는 ``우편번호`` 머리글이 값과 다른 셀에 있다 — 키워드 인접
+    # 규칙이 전부 실패하는 자리라 열 단위로 한 번 더 본다.
+    for value in iter_column_values(text, LABEL):
+        code = value.text.strip()
+        if len(code) != 5 or not code.isdigit():
+            continue
+        if code[:2] not in _VALID_POSTAL_PREFIXES:
+            continue
+        span = (value.start, value.start + len(code))
+        if span in seen:
+            continue
+        seen.add(span)
+        yield _emit(code, value.start, [f"column:{value.header}"],
+                    "5_digit", 1.0)
 
     for m in _NEW_WITH_KEYWORD.finditer(text):
         span = (m.start(1), m.end(1))

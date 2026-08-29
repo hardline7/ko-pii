@@ -50,6 +50,8 @@ _FC_MASK = 0x3FFFFFFF
 #: 0x0D 문단끝, 0x07 셀/행끝, 0x0B 강제 줄바꿈, 0x0C 페이지 나눔.
 _CONTROL_MAP = {
     0x07: "\t",
+    0x09: "\t",   # 탭 — 지우면 "성명<TAB>김진호" 가 "성명김진호" 로 붙는다
+    0x0A: "\n",
     0x0B: "\n",
     0x0C: "\n",
     0x0D: "\n",
@@ -169,7 +171,9 @@ def _clean(text: str) -> Iterator[str]:
             yield _CONTROL_MAP[code]
             continue
         if code < 0x20 or code == 0x7F:
-            # 그림·각주 참조 등 데이터 없는 제어문자
+            # 그림·각주 참조 등 데이터 없는 제어문자. **지우지 않고** 공백으로
+            # 바꾼다 — 삭제하면 양옆 값이 붙어 둘 다 미탐이 된다.
+            yield " "
             continue
         yield ch
 

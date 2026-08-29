@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import re
+
 # 가장 강한 신호 — 라벨 직후 1~4글자 한글이 거의 항상 이름
 FIELD_LABELS_NAME: frozenset[str] = frozenset([
     "성명", "이름", "성함", "이 름",       # 띄어쓰기 포함 변형
@@ -72,3 +74,15 @@ FIELD_LABELS_RECORD: frozenset[str] = frozenset([
 
 #: 줄 첫머리에서 "새 항목의 시작" 으로 볼 수 있는 라벨 전체.
 FIELD_LABEL_LINE_STARTS: frozenset[str] = FIELD_LABELS | FIELD_LABELS_RECORD
+
+
+def line_start_alternation() -> str:
+    """항목 머리글 정규식 조각 — 긴 라벨을 먼저 시도하도록 정렬해 반환.
+
+    ``주민등록번호`` 가 ``주민번호`` 보다 먼저 와야 앞부분만 잘려 매칭되지
+    않는다.
+    """
+    return "|".join(
+        re.escape(label)
+        for label in sorted(FIELD_LABEL_LINE_STARTS, key=len, reverse=True)
+    )

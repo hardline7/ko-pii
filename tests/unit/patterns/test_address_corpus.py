@@ -249,3 +249,44 @@ def test_not_an_address(text):
 def test_no_false_positives_at_all():
     hits = [(t, _found(t)) for t in NEGATIVE if _found(t)]
     assert not hits, f"오탐 {len(hits)}건: {hits}"
+
+
+# ─────────────────────────────────────────────────────────────────
+# 괄호 상세 — 어디까지가 주소인가
+# ─────────────────────────────────────────────────────────────────
+PAREN_IS_PART_OF_ADDRESS = [
+    "서울특별시 강남구 테헤란로 152 (역삼동, 강남파이낸스센터)",
+    "서울시 양천구 신정동 123 (신정동,롯데캐슬킹덤아파트)",
+]
+
+PAREN_IS_THE_NEXT_FIELD = [
+    ("경기도 남양주시 화도읍 가곡리 11-21(우편번호 12212)에 거주",
+     "경기도 남양주시 화도읍 가곡리 11-21"),
+    ("서울특별시 강남구 역삼2동 343-1(연락처 010-3211-9502)",
+     "서울특별시 강남구 역삼2동 343-1"),
+    ("부산광역시 해운대구 센텀중앙로 55 (이메일 a@b.com)",
+     "부산광역시 해운대구 센텀중앙로 55"),
+]
+
+
+@pytest.mark.parametrize("text", PAREN_IS_PART_OF_ADDRESS)
+def test_paren_detail_stays_in_the_address(text):
+    assert text in _found(text)
+
+
+@pytest.mark.parametrize("text,address", PAREN_IS_THE_NEXT_FIELD)
+def test_paren_field_label_ends_the_address(text, address):
+    """괄호가 **다음 항목** 으로 시작하면 주소가 아니다.
+
+    여기까지 주소 span 에 넣으면 안에 든 우편번호·연락처가 주소에 가려
+    **통째로 미탐** 이 된다.
+    """
+    assert address in _found(text)
+
+
+def test_postal_code_inside_parens_survives():
+    from ko_pii.detect import detect_all
+
+    text = "경기도 남양주시 화도읍 가곡리 11-21(우편번호 12212)에 거주"
+    labels = {d.label for d in detect_all(text)}
+    assert {"ADDRESS", "POSTAL_CODE"} <= labels

@@ -52,6 +52,45 @@ class TestColumnOrientation:
         assert _values(text, "PERSON") == ["김진호"]
 
 
+    def test_crlf_does_not_hide_the_last_column(self):
+        """CRLF 로 저장된 CSV 는 **마지막 열 머리글에만** ``\r`` 이 남는다.
+
+        벗겨내지 않으면 그 열의 머리글만 사전 조회에 실패해 명부의 끝 열이
+        통째로 미탐이 된다 — 조용해서 더 나쁜 구멍이다.
+        """
+        text = ("성명,연락처,계좌번호\r\n"
+                "김진호,010-3211-9502,110-123-456789\r\n")
+        assert _values(text) == ["110-123-456789"]
+
+    def test_row_with_omitted_trailing_cells(self):
+        """스프레드시트 리더는 줄 끝의 빈 칸을 생략한다 — 미기재 항목이 뒤쪽
+        열에 있으면 표가 여기서 끊긴 것으로 오판했다."""
+        text = ("성명\t연락처\t계좌번호\t비고\n"
+                "김진호\t010-3211-9502\t110-123-456789\n"
+                "이하나\t010-3820-0090\t352-0123-4567-89\t재직")
+        assert _values(text) == ["110-123-456789", "352-0123-4567-89"]
+
+    def test_title_rows_above_the_header(self):
+        text = ("2026년 상반기 대상자 명부\n"
+                "작성일 2026-08-29\n"
+                "성명,연락처,계좌번호\n"
+                "김진호,010-3211-9502,110-123-456789")
+        assert _values(text) == ["110-123-456789"]
+
+    def test_two_tables_in_one_file(self):
+        text = ("성명,연락처,계좌번호\n"
+                "김진호,010-3211-9502,110-123-456789\n"
+                "성명,연락처,계좌번호\n"
+                "이하나,010-3820-0090,352-0123-4567-89")
+        assert _values(text) == ["110-123-456789", "352-0123-4567-89"]
+
+    def test_unrecognized_columns_do_not_shift_the_index(self):
+        text = ("연번,성명,계좌번호,비고\n"
+                "1,김진호,110-123-456789,재직\n"
+                "2,이하나,352-0123-4567-89,휴직")
+        assert _values(text) == ["110-123-456789", "352-0123-4567-89"]
+
+
 class TestRowOrientation:
     """첫 칸이 머리글, 나머지가 값 — 카드형 양식."""
 
