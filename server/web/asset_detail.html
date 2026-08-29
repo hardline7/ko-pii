@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.hostname }} · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>{{ asset.hostname }}</h1>
+<p class="sub">
+  {{ asset.owner_account }}{% if asset.department %} · {{ asset.department }}{% endif %}
+  · 회차 {{ cycle }}{% if asset.received_at %} · 제출 {{ asset.received_at }}{% endif %}
+</p>
+
+{% if not asset.submitted %}
+<div class="note warn">이 자산은 이번 회차 결과를 제출하지 않았습니다.</div>
+{% else %}
+<div class="stats">
+  <div class="stat"><b>{{ "{:,}".format(asset.files_scanned) }}</b><span>검사 파일</span></div>
+  <div class="stat {{ 'warn' if asset.files_unreadable }}"><b>{{ "{:,}".format(asset.files_unreadable) }}</b><span>열람 실패</span></div>
+  <div class="stat"><b>{{ asset.actionable }}</b><span>조치 대상</span></div>
+</div>
+
+<div class="wrap">
+{% if findings %}
+<table>
+  <thead><tr>
+    <th>등급</th><th>파일</th><th class="num">행</th>
+    <th>검출 항목</th><th>예시 (마스킹)</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for f in findings %}
+    <tr>
+      <td><span class="pill p-{{ f.verdict }}">{{ f.verdict }}</span></td>
+      <td class="path">{{ f.path }}</td>
+      <td class="num">{{ f.identifier_rows or '-' }}</td>
+      <td>{% for label, count in f.labels %}{{ label }} {{ count }}건{% if not loop.last %} · {% endif %}{% endfor %}</td>
+      <td>{% for s in f.samples %}<code class="path">{{ s.masked }}</code>{% if s.loc %} <span style="color:#778783;font-size:11px">{{ s.loc }}</span>{% endif %}<br>{% endfor %}</td>
+      <td>
+        {% if f.action %}
+          <span class="pill {{ 'p-yes' if f.action.verified else 'p-no' }}">{{ f.action.kind }}{{ ' 확인됨' if f.action.verified else ' 미확인' }}</span>
+        {% elif can_act %}
+          <form method="post" action="/dashboard/findings/{{ f.id }}/action" style="display:flex;gap:4px">
+            <input type="hidden" name="cycle" value="{{ cycle }}">
+            <select name="kind" style="font-size:12px;padding:3px">
+              <option value="DELETE">삭제</option>
+              <option value="ENCRYPT">암호화</option>
+              <option value="MIGRATE">시스템 이관</option>
+              <option value="EXCEPTION">예외 승인</option>
+            </select>
+            <button type="submit" style="font-size:12px;padding:3px 8px;cursor:pointer">기록</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">검출된 파일이 없습니다.</div>{% endif %}
+</div>
+
+{% if unreadable %}
+<h1 style="font-size:16px;margin-top:28px">열어보지 못한 파일</h1>
+<p class="sub">개인정보가 없다는 뜻이 아니라 확인하지 못했다는 뜻입니다.</p>
+<div class="wrap">
+<table>
+  <thead><tr><th>파일</th><th>사유</th></tr></thead>
+  <tbody>{% for u in unreadable %}<tr><td class="path">{{ u.path }}</td><td>{{ u.reason }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

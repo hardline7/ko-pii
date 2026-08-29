@@ -14,7 +14,7 @@ import os
 from dataclasses import dataclass
 from enum import Enum
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -55,15 +55,36 @@ def _parse_token(token: str) -> Principal | None:
     return Principal(account=account or "unknown", role=role)
 
 
+def _from_cookie(cookie: str) -> Principal | None:
+    from app.session import verify
+
+    data = verify(cookie)
+    if data is None:
+        return None
+    try:
+        role = Role(data.role)
+    except ValueError:
+        return None
+    return Principal(account=data.account, role=role)
+
+
 def current_principal(
     x_kpii_token: str = Header(default=""),
+    kpii_session: str = Cookie(default=""),
     session: Session = Depends(get_session),
 ) -> Principal:
-    if not x_kpii_token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing token")
-    principal = _parse_token(x_kpii_token)
+    """헤더 토큰 또는 서명된 세션 쿠키에서 principal 을 얻는다.
+
+    API 클라이언트는 헤더를, 브라우저 대시보드는 쿠키를 쓴다. 쿠키는 서명을
+    검증하므로 값을 손으로 고쳐 권한을 올릴 수 없다.
+    """
+    principal = _parse_token(x_kpii_token) if x_kpii_token else None
+    if principal is None and kpii_session:
+        principal = _from_cookie(kpii_session)
     if principal is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token")
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "missing or invalid credentials"
+        )
     if principal.role is Role.MANAGER:
         department = session.scalars(
             select(Department).where(

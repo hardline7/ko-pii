@@ -65,13 +65,17 @@ pip install -e ".[scan-server]"
 
 export KPII_BOOTSTRAP_KEY=<자산 등록용 공유 비밀>
 export KPII_MASTER_KEY=<등록키 봉인용 마스터 키>
+export KPII_OPERATOR_PASSWORD=<대시보드 로그인 비밀번호>
 export KPII_DB_URL=sqlite:///./ko-pii-scan.sqlite   # 규모가 커지면 postgresql://
 
 uvicorn --app-dir server --factory app.main:create_app --host 0.0.0.0 --port 8000
 ```
 
-두 환경변수가 없으면 **서버가 기동을 거부한다.** 마스터 키 없이 뜨면 등록키를
-안전하게 보관할 수 없는데, 그 상태로 조용히 도는 것이 가장 나쁜 실패다.
+`KPII_BOOTSTRAP_KEY` 와 `KPII_MASTER_KEY` 가 없으면 **서버가 기동을 거부한다.**
+마스터 키 없이 뜨면 등록키를 안전하게 보관할 수 없는데, 그 상태로 조용히 도는
+것이 가장 나쁜 실패다. `KPII_OPERATOR_PASSWORD` 를 비워 두면 서버는 뜨지만
+**대시보드 로그인이 아무 값으로도 되지 않는다** — 화면이 무인증으로 열리는
+것보다 낫기 때문이다.
 
 ### 주요 엔드포인트
 
@@ -79,9 +83,44 @@ uvicorn --app-dir server --factory app.main:create_app --host 0.0.0.0 --port 800
 |---|---|---|
 | POST | `/api/v1/assets/enroll` | `X-KPII-Bootstrap` |
 | POST | `/api/v1/scans` | 등록키 HMAC 서명 |
-| GET | `/api/v1/assets/pending` | 역할 토큰 |
-| GET | `/api/v1/findings` | 역할 토큰 |
-| GET | `/api/v1/stats/summary` | 역할 토큰 |
+| GET | `/api/v1/assets/pending` | 역할 토큰 / 세션 |
+| GET | `/api/v1/findings` | 역할 토큰 / 세션 |
+| GET | `/api/v1/stats/summary` | 역할 토큰 / 세션 |
+| GET | `/api/v1/exports/report.xlsx` | 담당자·부서장 |
+| GET | `/api/v1/exports/actions.xlsx` | 담당자·부서장 |
+| GET | `/api/v1/exports/pending.xlsx` | 담당자·부서장 |
+| GET | `/api/v1/exports/summary.pdf` | owner 외 전 역할 |
+
+## 2-1. 대시보드
+
+`http://<서버>/login` 으로 접속한다. 계정·역할·운영 비밀번호를 넣으면 서명된
+세션 쿠키가 발급된다(HttpOnly · SameSite=Lax · 8시간). 쿠키 값을 손으로 고쳐
+역할을 올릴 수 없도록 마스터 키로 HMAC 서명한다.
+
+| 화면 | 경로 | 쓰임 |
+|---|---|---|
+| 전사 현황 | `/dashboard` | 실행률·등급 분포·조치 대상 상위 자산 |
+| 부서별 | `/dashboard/departments` | 부서 단위 실행률과 위험 |
+| 자산 | `/dashboard/assets` | 자산별 결과, 상세로 이동 |
+| 자산 상세 | `/dashboard/assets/{id}` | 검출 파일·마스킹 예시·조치 기록 |
+| 미실행 자산 | `/dashboard/pending` | 심사에서 가장 먼저 묻는 화면 |
+| 조치 이행 | `/dashboard/actions` | 이행대장과 확인 여부 |
+| 회차 비교 | `/dashboard/trend` | 전기 대비 증감 |
+
+## 2-2. 증적 문서
+
+| 문서 | 내용 |
+|---|---|
+| 결과보고서 XLSX | 전사 요약 / 부서별 / 자산별 / **열람 실패 목록** 4개 시트 |
+| 조치 이행대장 XLSX | 파일별 조치와 **이행 확인 여부** (재점검으로 확인된 것만 '확인됨') |
+| 미실행 자산 XLSX | 미실행 목록 + 사유·조치계획 기입란 |
+| 요약 PDF | 결재·제출용 1장. 점검 개요·등급별 결과·부서별·전기 대비·**범위와 한계** |
+
+한글 PDF 는 reportlab 내장 CID 폰트를 쓴다 — 외부 폰트 파일을 배포에 끼워
+넣지 않아도 되고 라이선스 문제도 없다.
+
+> 증적 문서에는 파일 경로가 들어가므로 `auditor` 역할은 XLSX 를 받지 못한다.
+> 경로가 없는 요약 PDF 만 허용된다. 모든 다운로드는 감사로그에 남는다.
 
 ### 역할별 열람 범위
 

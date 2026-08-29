@@ -921,13 +921,15 @@ CI 는 기존 `ci.yml`(pytest · ruff · mypy · 빌드 · 합성 회귀)에 스
 | 스캐너 코어 | `src/ko_pii/scanner/` (10개 모듈) | 완료 |
 | 단말 에이전트 | `src/ko_pii/agent/` (9개 모듈), `ko-pii-scan` | 완료 |
 | 수집 서버 | `server/app/` (FastAPI + SQLAlchemy) | 완료 |
-| 테스트 | 스캐너·에이전트 99건, 서버 22건 | 완료 |
+| 대시보드 7개 화면 | `server/web/`, `app/api/dashboard.py` | 완료 |
+| 증적 Export | `server/app/exports/` (XLSX 3종 + PDF) | 완료 |
+| 테스트 | 스캐너·에이전트 99건, 서버 64건 | 완료 |
 
 ### 남은 작업
 
 1. 레거시 OLE 파서(`.doc .xls .ppt`), 압축·메일·덤프 파서 (Phase 1 잔여)
-2. 대시보드 화면과 증적 Export (Phase 4~5)
-3. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
+2. PyInstaller 빌드·코드 서명·macOS 공증 (Phase 3 잔여)
+3. 파일럿 토큰 → 사내 SSO 교체 (`app/rbac.py`, `app/session.py`)
 4. `ko_pii/scanner/` 프로토타입 — `config` `walker` `extract` `verdict` `payload` 최소 구현.
    로컬 디렉토리 스캔 → 등급 판정 → 페이로드 JSON 출력. **Phase 0 측정에 바로 투입 가능한 형태.**
 

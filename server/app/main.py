@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from app import db
-from app.api import ingest, query
+from app.api import dashboard, exports, ingest, query
 from app.settings import ConfigError, server_settings
 
 
@@ -26,6 +26,8 @@ def create_app(db_url: str | None = None) -> FastAPI:
     )
     app.include_router(ingest.router)
     app.include_router(query.router)
+    app.include_router(exports.router)
+    app.include_router(dashboard.router)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:

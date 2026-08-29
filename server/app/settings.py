@@ -16,6 +16,9 @@ class ServerSettings:
     bootstrap_key: str
     #: 등록키를 봉인 저장할 마스터 키 (32바이트 hex 또는 임의 문자열).
     master_key: str
+    #: 대시보드 로그인 비밀번호(파일럿용). 비어 있으면 로그인이 아예 불가능해
+    #: 화면이 무인증으로 열리는 사고를 막는다.
+    operator_password: str = ""
     #: 결과 보관기간(일). 경과분은 파기 잡이 지운다.
     retention_days: int = 3 * 365
     max_body_bytes: int = 32 * 1024 * 1024
@@ -33,6 +36,7 @@ def server_settings() -> ServerSettings:
     return ServerSettings(
         bootstrap_key=bootstrap,
         master_key=master,
+        operator_password=os.environ.get("KPII_OPERATOR_PASSWORD", ""),
         retention_days=int(os.environ.get("KPII_RETENTION_DAYS", 3 * 365)),
     )
 

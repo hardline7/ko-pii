@@ -25,8 +25,24 @@
 - 매크로 사용 문서·서식 파일 라우팅(`.xlsm .xltx .docm .dotx .pptm .potx`)을
   추가했습니다. 이전에는 plain reader로 떨어져 ZIP 바이너리를 텍스트로 읽었고,
   결과적으로 그 안의 PII를 전부 놓쳤습니다.
+- **점검 대시보드** (`server/web/`, `app/api/dashboard.py`) — 전사 현황·부서별·자산·
+  자산 상세·미실행 자산·조치 이행·회차 비교 7개 화면을 서버 렌더로 제공합니다.
+  서명된 세션 쿠키(HttpOnly·SameSite=Lax)로 인증하며, 화면에서도 API 와 동일한
+  역할별 경로 노출 규칙을 적용합니다.
+- **ISMS-P 증적 Export** (`server/app/exports/`) — 결과보고서·조치 이행대장·
+  미실행 자산 XLSX 3종과 결재용 요약 PDF 를 생성합니다. 한글 PDF 는 reportlab
+  내장 CID 폰트를 써 외부 폰트 파일 없이 렌더링합니다.
+- 회차 집계 계층(`app/reporting.py`)을 추가했습니다. 화면과 문서가 같은 쿼리를
+  쓰도록 모아 숫자가 어긋나지 않게 했고, 같은 회차에 재실행하면 마지막 스캔만
+  집계합니다.
 - 문서 `docs/employee-pc-scanner/PLAN.md`(아키텍처·개발 계획)와 `USAGE.md`(사용법)를
   추가했습니다.
+
+### Fixed
+
+- SQLite 백엔드에 WAL 저널과 busy timeout(30초)을 적용했습니다. 반기 점검은 짧은
+  기간에 제출이 몰려 동시 쓰기가 겹치는데, 기본 설정으로는 `database is locked`
+  로 제출이 유실됩니다.
 - SQL 정책 컴파일용 `classify_schema_columns()`를 추가했습니다. 기존 표 처리의 부분 문자열
   추론과 달리 정확·정규화 일치만 허용하고 모호한 헤더에는 신뢰도 근거를 반환합니다.
 - schema lineage가 확정된 단일 값을 검출기 추론 없이 처리하는 `anonymize_value()`를

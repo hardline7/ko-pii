@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>로그인 · 개인정보 점검</title>
+<style>
+ body { margin:0; min-height:100vh; display:flex; align-items:center;
+        justify-content:center; background:#F3F5F3; color:#131C1A;
+        font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+        font-size:14px; padding:24px }
+ .card { background:#fff; border:1px solid #D6DEDB; padding:32px; width:100%;
+         max-width:380px }
+ h1 { font-size:18px; margin:0 0 4px }
+ p.sub { color:#778783; font-size:12.5px; margin:0 0 22px }
+ label { display:block; font-size:12px; color:#4C5C58; margin:14px 0 4px }
+ input, select { width:100%; padding:8px 10px; border:1px solid #D6DEDB;
+                 border-radius:3px; font:inherit; font-size:14px; color:#131C1A;
+                 background:#fff }
+ button { width:100%; margin-top:22px; padding:10px; background:#0B6E63;
+          color:#fff; border:0; border-radius:3px; font:inherit; font-size:14px;
+          cursor:pointer }
+ .err { background:#F7E4E2; border:1px solid #A62A21; color:#A62A21;
+        padding:9px 12px; font-size:12.5px; margin-top:16px }
+ .pilot { margin-top:22px; padding-top:14px; border-top:1px solid #D6DEDB;
+          font-size:11.5px; color:#778783; line-height:1.6 }
+</style></head><body>
+<form class="card" method="post" action="/login">
+  <h1>개인정보 보유현황 점검</h1>
+  <p class="sub">점검 결과 조회 · 증적 산출</p>
+  <label for="account">계정</label>
+  <input id="account" name="account" required autocomplete="username">
+  <label for="role">역할</label>
+  <select id="role" name="role">
+    <option value="privacy_officer">개인정보보호 담당자 — 전사</option>
+    <option value="manager">부서장 — 소속 부서</option>
+    <option value="auditor">감사 — 통계만</option>
+    <option value="owner">본인 자산</option>
+  </select>
+  <label for="password">운영 비밀번호</label>
+  <input id="password" name="password" type="password" required
+         autocomplete="current-password">
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  <button type="submit">로그인</button>
+  <p class="pilot">파일럿용 인증입니다. 운영 전환 시 사내 SSO 로 교체합니다
+    (<code>app/rbac.py</code>, <code>app/session.py</code>).</p>
+</form>
+</body></html>

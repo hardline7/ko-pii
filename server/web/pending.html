@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}미실행 자산 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>미실행 자산</h1>
+<p class="sub">회차 {{ cycle }} · 이 회차 결과가 제출되지 않은 자산</p>
+{% include "_toolbar.html" %}
+
+<div class="note">
+  대상 {{ summary.total_assets }}대 중 <b>{{ summary.pending_assets|length }}대 미실행</b>
+  (실행률 {{ "%.1f"|format(summary.execution_rate * 100) }}%).
+  인증심사에서 가장 먼저 확인하는 항목입니다. 미실행 사유를 기록해 두세요 —
+  미실행자산 XLSX 에 사유 기입란이 있습니다.
+</div>
+
+<div class="wrap">
+{% if summary.pending_assets %}
+<table>
+  <thead><tr><th>호스트명</th><th>사용자</th><th>부서</th><th>최종 확인</th></tr></thead>
+  <tbody>
+  {% for a in summary.pending_assets %}
+    <tr><td>{{ a.hostname }}</td><td>{{ a.owner_account }}</td>
+        <td>{{ a.department }}</td><td>{{ a.last_seen }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">전 자산이 이번 회차 점검을 실행했습니다.</div>{% endif %}
+</div>
+{% endblock %}

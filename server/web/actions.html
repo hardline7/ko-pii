@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}조치 이행 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>조치 이행 현황</h1>
+<p class="sub">회차 {{ cycle }}</p>
+{% include "_toolbar.html" %}
+
+<div class="stats">
+  <div class="stat"><b>{{ actions|length }}</b><span>기록된 조치</span></div>
+  <div class="stat"><b>{{ verified_count }}</b><span>이행 확인됨</span></div>
+  <div class="stat {{ 'warn' if unverified_count }}"><b>{{ unverified_count }}</b><span>미확인</span></div>
+</div>
+
+<div class="note">
+  <b>이행 확인</b>은 담당자 신고가 아니라 <b>다음 회차 스캔에서 해당 파일이
+  사라진 것을 확인한 결과</b>입니다. 미확인 항목은 아직 증적이 되지 않습니다.
+</div>
+
+<div class="wrap">
+{% if actions %}
+<table>
+  <thead><tr>
+    <th>호스트명</th><th>파일</th><th>등급</th><th>조치</th>
+    <th>담당자</th><th>조치 일시</th><th>이행 확인</th>
+  </tr></thead>
+  <tbody>
+  {% for a in actions %}
+    <tr>
+      <td>{{ a.hostname }}</td>
+      <td class="path">{{ a.path }}</td>
+      <td><span class="pill p-{{ a.verdict }}">{{ a.verdict }}</span></td>
+      <td>{{ a.kind }}</td><td>{{ a.actor }}</td><td>{{ a.acted_at }}</td>
+      <td><span class="pill {{ 'p-yes' if a.verified else 'p-no' }}">{{ '확인됨' if a.verified else '미확인' }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">기록된 조치가 없습니다.</div>{% endif %}
+</div>
+{% endblock %}

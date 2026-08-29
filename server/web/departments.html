@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}부서별 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>부서별 현황</h1>
+<p class="sub">회차 {{ cycle }}</p>
+{% include "_toolbar.html" %}
+<div class="wrap">
+{% if departments %}
+<table>
+  <thead><tr>
+    <th>부서</th><th class="num">대상</th><th class="num">실행</th>
+    <th>실행률</th><th class="num">CRITICAL</th><th class="num">HIGH</th>
+    <th class="num">MEDIUM</th><th class="num">LOW</th><th class="num">조치 대상</th>
+  </tr></thead>
+  <tbody>
+  {% for d in departments %}
+    <tr>
+      <td>{{ d.name }}</td>
+      <td class="num">{{ d.total_assets }}</td>
+      <td class="num">{{ d.submitted_assets }}</td>
+      <td>
+        <div class="bar"><i style="width:{{ (d.execution_rate * 100)|round(0, 'floor')|int }}%"></i></div>
+        <span style="font-size:11.5px;color:#778783">{{ "%.0f"|format(d.execution_rate * 100) }}%</span>
+      </td>
+      <td class="num">{{ d.by_verdict.get('CRITICAL', 0) }}</td>
+      <td class="num">{{ d.by_verdict.get('HIGH', 0) }}</td>
+      <td class="num">{{ d.by_verdict.get('MEDIUM', 0) }}</td>
+      <td class="num">{{ d.by_verdict.get('LOW', 0) }}</td>
+      <td class="num"><b>{{ d.actionable }}</b></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">표시할 부서가 없습니다.</div>{% endif %}
+</div>
+{% endblock %}

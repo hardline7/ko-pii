@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}회차 비교 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>전기 대비 추이</h1>
+<p class="sub">{{ cycle }} 기준</p>
+{% include "_toolbar.html" %}
+
+{% if comparison.previous %}
+<div class="wrap">
+<table>
+  <thead><tr>
+    <th>구분</th><th class="num">{{ comparison.previous.cycle }}</th>
+    <th class="num">{{ comparison.current.cycle }}</th><th class="num">증감</th>
+  </tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td>{{ row.label }}</td>
+      <td class="num">{{ row.before }}</td>
+      <td class="num">{{ row.after }}</td>
+      <td class="num {{ row.css }}">{{ row.delta }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="note">
+  CRITICAL·HIGH 감소와 실행률 상승이 개선의 근거입니다.
+  증감은 <b>각 회차의 자산별 마지막 스캔</b>을 기준으로 계산합니다.
+</div>
+{% else %}
+<div class="empty">
+  비교할 전 회차({{ previous_cycle }}) 결과가 없습니다. 첫 점검이거나
+  해당 회차에 제출된 결과가 없습니다.
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}개인정보 점검{% endblock %}</title>
+<style>
+ :root {
+   --ground:#F3F5F3; --surface:#fff; --alt:#EAEEEC; --ink:#131C1A;
+   --soft:#4C5C58; --faint:#778783; --rule:#D6DEDB; --accent:#0B6E63;
+   --crit:#A62A21; --high:#A85F14; --med:#6F6712; --low:#41616F;
+ }
+ * { box-sizing:border-box }
+ body { margin:0; background:var(--ground); color:var(--ink); line-height:1.6;
+        font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+        font-size:14px; word-break:keep-all }
+ header.top { background:var(--surface); border-bottom:1px solid var(--rule);
+              padding:0 24px; display:flex; align-items:center; gap:24px;
+              flex-wrap:wrap }
+ .brand { font-weight:600; padding:14px 0; margin-right:8px }
+ nav.main { display:flex; gap:2px; flex-wrap:wrap }
+ nav.main a { padding:14px 12px; color:var(--soft); text-decoration:none;
+              border-bottom:2px solid transparent; font-size:13.5px }
+ nav.main a:hover { color:var(--accent) }
+ nav.main a.on { color:var(--accent); border-bottom-color:var(--accent);
+                 font-weight:600 }
+ .who { margin-left:auto; font-size:12.5px; color:var(--faint);
+        display:flex; align-items:center; gap:12px }
+ .who form { margin:0 }
+ .who button { background:none; border:1px solid var(--rule); border-radius:3px;
+               padding:4px 10px; cursor:pointer; color:var(--soft); font:inherit;
+               font-size:12px }
+ main { max-width:1240px; margin:0 auto; padding:24px }
+ h1 { font-size:20px; margin:0 0 4px }
+ .sub { color:var(--faint); font-size:12.5px; margin:0 0 20px }
+ .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+          gap:1px; background:var(--rule); border:1px solid var(--rule);
+          margin-bottom:22px }
+ .stat { background:var(--surface); padding:14px 16px }
+ .stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums }
+ .stat span { font-size:11.5px; color:var(--faint) }
+ .stat.warn b { color:var(--crit) }
+ table { width:100%; border-collapse:collapse; background:var(--surface);
+         border:1px solid var(--rule); font-size:13px }
+ th { text-align:left; padding:9px 12px; background:var(--alt);
+      border-bottom:1px solid var(--rule); font-size:11.5px; color:var(--soft);
+      white-space:nowrap }
+ td { padding:9px 12px; border-bottom:1px solid #E5EAE8; vertical-align:top }
+ tr:last-child td { border-bottom:none }
+ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums }
+ .wrap { overflow-x:auto; margin-bottom:20px }
+ .pill { display:inline-block; color:#fff; padding:1px 7px; border-radius:3px;
+         font-size:11px; white-space:nowrap }
+ .p-CRITICAL { background:var(--crit) } .p-HIGH { background:var(--high) }
+ .p-MEDIUM { background:var(--med) }   .p-LOW { background:var(--low) }
+ .p-yes { background:var(--accent) }   .p-no { background:var(--faint) }
+ .path { font-family:ui-monospace,Menlo,monospace; font-size:11.5px;
+         word-break:break-all }
+ .bar { height:6px; background:var(--alt); border-radius:3px; overflow:hidden;
+        min-width:80px }
+ .bar i { display:block; height:100%; background:var(--accent) }
+ .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+            margin-bottom:16px }
+ .toolbar select, .toolbar input { padding:5px 8px; border:1px solid var(--rule);
+            border-radius:3px; background:var(--surface); font:inherit;
+            font-size:13px; color:var(--ink) }
+ .dl { display:flex; gap:8px; flex-wrap:wrap; margin-left:auto }
+ .dl a { padding:5px 11px; border:1px solid var(--rule); border-radius:3px;
+         background:var(--surface); color:var(--soft); text-decoration:none;
+         font-size:12.5px }
+ .dl a:hover { border-color:var(--accent); color:var(--accent) }
+ .note { border:1px solid var(--rule); border-left:3px solid var(--accent);
+         background:var(--surface); padding:12px 16px; margin-bottom:20px;
+         font-size:13px; color:var(--soft) }
+ .note.warn { border-left-color:var(--crit) }
+ .empty { padding:28px; text-align:center; color:var(--faint);
+          background:var(--surface); border:1px solid var(--rule) }
+ .delta-up { color:var(--crit) } .delta-down { color:var(--accent) }
+</style>
+</head><body>
+<header class="top">
+  <span class="brand">개인정보 보유현황 점검</span>
+  <nav class="main">
+    <a href="/dashboard?cycle={{ cycle }}" class="{{ 'on' if page=='overview' }}">전사 현황</a>
+    <a href="/dashboard/departments?cycle={{ cycle }}" class="{{ 'on' if page=='dept' }}">부서별</a>
+    <a href="/dashboard/assets?cycle={{ cycle }}" class="{{ 'on' if page=='assets' }}">자산</a>
+    <a href="/dashboard/pending?cycle={{ cycle }}" class="{{ 'on' if page=='pending' }}">미실행 자산</a>
+    <a href="/dashboard/actions?cycle={{ cycle }}" class="{{ 'on' if page=='actions' }}">조치 이행</a>
+    <a href="/dashboard/trend?cycle={{ cycle }}" class="{{ 'on' if page=='trend' }}">회차 비교</a>
+  </nav>
+  <div class="who">
+    <span>{{ principal.account }} · {{ role_label }}</span>
+    <form method="post" action="/logout"><button type="submit">로그아웃</button></form>
+  </div>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</body></html>

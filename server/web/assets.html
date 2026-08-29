@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}자산 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>자산별 점검 결과</h1>
+<p class="sub">회차 {{ cycle }} · 조치 대상 많은 순</p>
+{% include "_toolbar.html" %}
+<div class="wrap">
+{% if summary.assets %}
+<table>
+  <thead><tr>
+    <th>호스트명</th><th>사용자</th><th>부서</th><th>실행</th>
+    <th class="num">검사</th><th class="num">열람실패</th>
+    <th class="num">CRITICAL</th><th class="num">HIGH</th>
+    <th class="num">MEDIUM</th><th class="num">조치 대상</th>
+  </tr></thead>
+  <tbody>
+  {% for a in summary.assets %}
+    <tr>
+      <td><a href="/dashboard/assets/{{ a.asset_id }}?cycle={{ cycle }}">{{ a.hostname }}</a></td>
+      <td>{{ a.owner_account }}</td><td>{{ a.department }}</td>
+      <td><span class="pill {{ 'p-yes' if a.submitted else 'p-no' }}">{{ '실행' if a.submitted else '미실행' }}</span></td>
+      <td class="num">{{ "{:,}".format(a.files_scanned) }}</td>
+      <td class="num">{{ "{:,}".format(a.files_unreadable) }}</td>
+      <td class="num">{{ a.by_verdict.get('CRITICAL', 0) }}</td>
+      <td class="num">{{ a.by_verdict.get('HIGH', 0) }}</td>
+      <td class="num">{{ a.by_verdict.get('MEDIUM', 0) }}</td>
+      <td class="num"><b>{{ a.actionable }}</b></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">표시할 자산이 없습니다.</div>{% endif %}
+</div>
+{% endblock %}

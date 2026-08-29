@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}전사 현황 · 개인정보 점검{% endblock %}
+{% block body %}
+<h1>전사 점검 현황</h1>
+<p class="sub">회차 {{ summary.cycle }} · 활성 자산 기준</p>
+
+{% include "_toolbar.html" %}
+
+<div class="stats">
+  <div class="stat"><b>{{ "{:,}".format(summary.total_assets) }}</b><span>점검 대상 자산</span></div>
+  <div class="stat"><b>{{ "%.1f"|format(summary.execution_rate * 100) }}%</b><span>실행률</span></div>
+  <div class="stat {{ 'warn' if summary.pending_assets }}"><b>{{ "{:,}".format(summary.pending_assets|length) }}</b><span>미실행 자산</span></div>
+  <div class="stat"><b>{{ "{:,}".format(summary.files_scanned) }}</b><span>검사 파일</span></div>
+  <div class="stat {{ 'warn' if summary.files_unreadable }}"><b>{{ "{:,}".format(summary.files_unreadable) }}</b><span>열람 실패</span></div>
+  <div class="stat"><b>{{ "{:,}".format(summary.actionable) }}</b><span>조치 검토 대상</span></div>
+</div>
+
+{% if summary.files_unreadable %}
+<div class="note warn">
+  <b>열람하지 못한 파일 {{ "{:,}".format(summary.files_unreadable) }}건</b>이 있습니다.
+  암호·DRM·스캔 이미지 등으로 내용을 확인하지 못한 것이며,
+  <b>개인정보가 없다는 뜻이 아닙니다.</b> 담당자 수동 확인 대상입니다.
+</div>
+{% endif %}
+
+<div class="wrap">
+<table>
+  <thead><tr><th>등급</th><th class="num">건수</th><th>판단 기준</th><th>권장 조치</th></tr></thead>
+  <tbody>
+  {% for row in verdict_rows %}
+    <tr>
+      <td><span class="pill p-{{ row.name }}">{{ row.name }}</span></td>
+      <td class="num">{{ "{:,}".format(row.count) }}</td>
+      <td>{{ row.basis }}</td>
+      <td>{{ row.action }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h1 style="font-size:16px;margin-top:28px">조치 대상 상위 자산</h1>
+<p class="sub">CRITICAL + HIGH + MEDIUM 합계 기준</p>
+<div class="wrap">
+{% if top_assets %}
+<table>
+  <thead><tr>
+    <th>호스트명</th><th>사용자</th><th>부서</th>
+    <th class="num">CRITICAL</th><th class="num">HIGH</th><th class="num">MEDIUM</th>
+    <th class="num">조치 대상</th><th class="num">열람 실패</th>
+  </tr></thead>
+  <tbody>
+  {% for a in top_assets %}
+    <tr>
+      <td><a href="/dashboard/assets/{{ a.asset_id }}?cycle={{ summary.cycle }}">{{ a.hostname }}</a></td>
+      <td>{{ a.owner_account }}</td><td>{{ a.department }}</td>
+      <td class="num">{{ a.by_verdict.get('CRITICAL', 0) }}</td>
+      <td class="num">{{ a.by_verdict.get('HIGH', 0) }}</td>
+      <td class="num">{{ a.by_verdict.get('MEDIUM', 0) }}</td>
+      <td class="num"><b>{{ a.actionable }}</b></td>
+      <td class="num">{{ a.files_unreadable }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">이 회차에 제출된 결과가 없습니다.</div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+<div class="toolbar">
+  <form method="get" style="display:flex;gap:8px;align-items:center">
+    <label for="cycle" style="font-size:12.5px;color:#4C5C58">회차</label>
+    <select id="cycle" name="cycle" onchange="this.form.submit()">
+      {% for c in cycles %}
+        <option value="{{ c }}" {{ 'selected' if c == cycle }}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit">보기</button></noscript>
+  </form>
+  {% if can_export %}
+  <div class="dl">
+    <a href="/api/v1/exports/report.xlsx?cycle={{ cycle }}">결과보고서 XLSX</a>
+    <a href="/api/v1/exports/actions.xlsx?cycle={{ cycle }}">이행대장 XLSX</a>
+    <a href="/api/v1/exports/pending.xlsx?cycle={{ cycle }}">미실행자산 XLSX</a>
+    <a href="/api/v1/exports/summary.pdf?cycle={{ cycle }}">요약 PDF</a>
+  </div>
+  {% endif %}
+</div>
